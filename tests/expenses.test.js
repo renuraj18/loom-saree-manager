@@ -84,3 +84,59 @@ test("expenses are scoped to their factory and stored newest first", async () =>
   const foreign = (await other.api.post("/api/looms", { name: "Foreign", widthType: "single" })).body;
   assert.equal((await a.post("/api/expenses", { loomId: foreign.id, kind: "maintenance", amount: 5 })).status, 400);
 });
+
+test("a factory expense needs no loom and takes a factory type", async () => {
+  const r = await a.post("/api/expenses", { scope: "factory", kind: "electricity", amount: 1200, vendor: "Power office", billNo: "E-9" });
+  assert.equal(r.status, 201);
+  assert.deepEqual([r.body.scope, r.body.loomId, r.body.loomName, r.body.label], ["factory", null, "", "Electricity"]);
+  assert.equal((await a.post("/api/expenses", { scope: "factory", kind: "spares", item: "x", amount: 5 })).status, 400, "a loom type is refused");
+  assert.equal((await a.post("/api/expenses", { scope: "factory", kind: "rent", amount: 0 })).status, 400);
+  assert.equal((await a.post("/api/expenses", { scope: "factory", kind: "rent", amount: 9000 })).status, 201);
+  assert.equal((await a.post("/api/expenses", { scope: "other", kind: "rent", amount: 9 })).status, 400, "unknown scope falls back to a loom");
+});
+
+test("a factory can add its own expense types, one list for loom and one for factory expenses", async () => {
+  const t = await a.post("/api/expense-types", { name: "Water bill", scope: "factory" });
+  assert.equal(t.status, 201);
+  const r = await a.post("/api/expenses", { scope: "factory", kind: t.body.id, amount: 300 });
+  assert.equal(r.status, 201);
+  assert.equal(r.body.label, "Water bill");
+  assert.equal((await a.post("/api/expenses", { loomId: loom.id, kind: t.body.id, amount: 5 })).status, 400, "a factory type is refused on a loom");
+  const lt = await a.post("/api/expense-types", { name: "Gear repair", scope: "loom" });
+  const onLoom = await a.post("/api/expenses", { loomId: loom.id, kind: lt.body.id, amount: 80, item: "Gear" });
+  assert.equal(onLoom.status, 201);
+  assert.equal(onLoom.body.label, "Gear repair");
+  assert.equal((await a.post("/api/expenses", { scope: "factory", kind: lt.body.id, amount: 5 })).status, 400, "a loom type is refused for factory");
+  // names can't repeat a built-in or another type of the same scope (case ignored)
+  assert.equal((await a.post("/api/expense-types", { name: "rent", scope: "factory" })).status, 409);
+  assert.equal((await a.post("/api/expense-types", { name: "Spares", scope: "loom" })).status, 409);
+  assert.equal((await a.post("/api/expense-types", { name: "water BILL", scope: "factory" })).status, 409);
+  assert.equal((await a.post("/api/expense-types", { name: "Spares", scope: "factory" })).status, 201, "a name used in the other scope is fine");
+  assert.equal((await a.post("/api/expense-types", { name: "x", scope: "both" })).status, 400);
+  assert.equal((await a.post("/api/expense-types", { name: "   ", scope: "loom" })).status, 400);
+  const types = (await dataOf(a)).expenseTypes;
+  assert.ok(types.some(x => x.name === "Water bill" && x.scope === "factory"));
+});
+
+test("an expense type can be removed only when no expense uses it", async () => {
+  const t = (await a.post("/api/expense-types", { name: "Stationery", scope: "factory" })).body;
+  const e = (await a.post("/api/expenses", { scope: "factory", kind: t.id, amount: 40 })).body;
+  assert.equal((await a.del(`/api/expense-types/${t.id}`)).status, 409);
+  assert.equal((await a.del(`/api/expenses/${e.id}`)).status, 200);
+  assert.equal((await a.del(`/api/expense-types/${t.id}`)).status, 200);
+  assert.equal((await a.del(`/api/expense-types/${t.id}`)).status, 404);
+  const log = (await dataOf(a)).activity.filter(x => x.type === "expense").map(x => x.text);
+  assert.ok(log.some(x => /Expense type added: Stationery \(factory expense\)/.test(x)));
+  assert.ok(log.some(x => /Expense type removed: Stationery/.test(x)));
+  assert.ok(log.some(x => /Expense added: Stationery .* on the factory/.test(x)));
+});
+
+test("a factory expense keeps its scope when edited and the factory list shows it", async () => {
+  const e = (await a.post("/api/expenses", { scope: "factory", kind: "transport", amount: 150 })).body;
+  const up = await a.put(`/api/expenses/${e.id}`, { scope: "factory", kind: "transport", amount: 175 });
+  assert.equal(up.status, 200);
+  assert.equal(up.body.amount, 175);
+  const list = (await dataOf(a)).expenses;
+  assert.ok(list.filter(x => x.scope === "factory").length >= 3);
+  assert.ok(list.filter(x => !x.scope || x.scope === "loom").every(x => x.loomId));
+});

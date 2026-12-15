@@ -33,7 +33,7 @@ async function startApp({ seed } = {}) {
   child.stderr.on("data", d => { log += d; });
   await new Promise((resolve, reject) => {
     const t = setTimeout(() => reject(new Error("server did not start:\n" + log)), 15000);
-    child.stdout.on("data", d => { log += d; if (/running on/.test(String(d))) { clearTimeout(t); resolve(); } });
+    child.stdout.on("data", d => { log += d; if (/My Thari running on /.test(String(d))) { clearTimeout(t); resolve(); } });
     child.on("exit", code => { clearTimeout(t); reject(new Error(`server exited (${code}):\n${log}`)); });
   });
   const url = `http://127.0.0.1:${port}`;

@@ -44,7 +44,7 @@ function isSpent(warp) {
 // Brings older data files up to the current shape. Returns true if anything changed.
 function migrateDb(db) {
   let changed = false;
-  for (const key of ["clients", "stockMoves", "staff", "designs", "wagePayouts", "wageDeductions", "wageShifts", "partyPayments", "bobbins", "expenses"]) {
+  for (const key of ["clients", "stockMoves", "staff", "designs", "wagePayouts", "wageDeductions", "wageShifts", "partyPayments", "bobbins", "expenses", "expenseTypes"]) {
     if (!Array.isArray(db[key])) { db[key] = []; changed = true; }
   }
   if (!Array.isArray(db.activity)) { db.activity = seedActivity(db); db.activityVersion = 2; changed = true; }
@@ -215,7 +215,7 @@ app.get("/api/health", (_req, res) => res.json({ status: "ok", app: "My Thari" }
 app.use("/api/auth", authRouter());
 app.use("/api/admin", requireAuth, requireAdmin, require("./admin")({ flushToStock: id => flushToStock(id) }));
 // Everything below works on one factory's data and needs a signed-in user with access to it.
-app.use(["/api/data", "/api/warps", "/api/bobbins", "/api/looms", "/api/deliveries", "/api/clients", "/api/stock", "/api/order", "/api/staff", "/api/designs", "/api/wages", "/api/expenses"], requireAuth, factoryScope);
+app.use(["/api/data", "/api/warps", "/api/bobbins", "/api/looms", "/api/deliveries", "/api/clients", "/api/stock", "/api/order", "/api/staff", "/api/designs", "/api/wages", "/api/expenses", "/api/expense-types"], requireAuth, factoryScope);
 // Each factory turns the Stock module (process, stock, parties) and the Wages module (staff, designs,
 // wages) on or off in Settings (factory.modules, missing = on). Production (warps, looms, dispatch) is always on.
 // Stock + Wages factories skip the Process step unless "Include Process" is ticked (modules.process).
@@ -226,7 +226,7 @@ const needModule = (name, label) => (req, res, next) => modulesOf(req.factory)[n
 app.use(["/api/stock", "/api/clients"], needModule("stock", "Stock"));
 app.use(["/api/staff", "/api/designs", "/api/wages", "/api/looms/:id/setup"], needModule("wages", "Wages"));
 // Stock-only factories have no looms to cost, so Expenses is off for them too (it follows the Wages module).
-app.use("/api/expenses", needModule("wages", "Expenses"));
+app.use(["/api/expenses", "/api/expense-types"], needModule("wages", "Expenses"));
 // Design images and staff photos are left out (only hasImage); the page loads each one from
 // /api/designs/:id/image or /api/staff/:id/image.
 const noImage = ({ image, ...rest }) => ({ ...rest, hasImage: !!image });
@@ -848,17 +848,31 @@ app.delete("/api/staff/:id", requireAdmin, (req, res) => {
   res.json({ removed: staff.id });
 });
 
-// Expenses per loom: warp joining, bobbin joining, spares and maintenance. Each has an amount, a date and
-// optional details (what, quantity, paid to, bill no., the warp/bobbin joined, a note).
-const EXPENSE_KINDS = {
-  warp_join: "Warp join", bobbin_join: "Bobbin join", spares: "Spares", maintenance: "Maintenance"
-};
+// Expenses: loom costs (per loom: warp joining, bobbin joining, spares, maintenance) and factory costs (not tied
+// to a loom: electricity, rent, ...). Each has an amount, a date and optional details. A factory can add its own
+// types (db.expenseTypes, each for one scope: loom | factory); a record keeps its type id in `kind` and the name in `label`.
+const LOOM_EXPENSE_KINDS = { warp_join: "Warp join", bobbin_join: "Bobbin join", spares: "Spares", maintenance: "Maintenance" };
+const FACTORY_EXPENSE_KINDS = { electricity: "Electricity", rent: "Rent", transport: "Transport", other: "Other" };
+const EXPENSE_SCOPES = ["loom", "factory"];
 const EXPENSE_SUBTYPES = { maintenance: ["Routine service", "Repair", "Breakdown", "Other"] };
+const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+// The name of a type usable in this scope (built-in or the factory's own), or null.
+function expenseTypeLabel(db, scope, kind) {
+  const builtin = scope === "factory" ? FACTORY_EXPENSE_KINDS : LOOM_EXPENSE_KINDS;
+  if (hasOwn(builtin, kind)) return builtin[kind];
+  const custom = (db.expenseTypes || []).find(t => t.id === kind && t.scope === scope);
+  return custom ? custom.name : null;
+}
 function expenseBody(db, body) {
-  const loom = db.looms.find(l => l.id === cleanText(body.loomId));
-  if (!loom) return { error: "Select the loom." };
+  const scope = cleanText(body.scope) === "factory" ? "factory" : "loom";
+  let loom = null;
+  if (scope === "loom") {
+    loom = db.looms.find(l => l.id === cleanText(body.loomId));
+    if (!loom) return { error: "Select the loom." };
+  }
   const kind = cleanText(body.kind);
-  if (!EXPENSE_KINDS[kind]) return { error: "Select the type of expense." };
+  const label = expenseTypeLabel(db, scope, kind);
+  if (!label) return { error: "Select the type of expense." };
   const amount = rateField(body.amount);
   if (amount == null) return { error: "Enter the amount spent." };
   const date = body.date ? isoDate(body.date) : new Date().toISOString().slice(0, 10);
@@ -866,11 +880,11 @@ function expenseBody(db, body) {
   const qtyRaw = body.qty;
   const qty = qtyRaw === "" || qtyRaw == null ? null : positiveNumber(qtyRaw);
   if (qtyRaw !== "" && qtyRaw != null && qty == null) return { error: "Quantity must be a number above zero." };
-  const out = { loomId: loom.id, loomName: loom.name, kind, label: EXPENSE_KINDS[kind], amount, date, qty,
+  const out = { scope, loomId: loom ? loom.id : null, loomName: loom ? loom.name : "", kind, label, amount, date, qty,
     item: cleanText(body.item).slice(0, 120), vendor: cleanText(body.vendor).slice(0, 120), billNo: cleanText(body.billNo).slice(0, 60),
     subtype: EXPENSE_SUBTYPES[kind]?.includes(cleanText(body.subtype)) ? cleanText(body.subtype) : "",
     note: cleanText(body.note).slice(0, 500), warpId: null, warpName: "", bobbinId: null, bobbinName: "" };
-  if ((kind === "spares") && !out.item) return { error: "Enter the spare part." };
+  if (kind === "spares" && !out.item) return { error: "Enter the spare part." };
   if (kind === "warp_join") {
     const w = db.warps.find(x => x.id === cleanText(body.warpId));
     if (w) { out.warpId = w.id; out.warpName = w.name; }
@@ -881,7 +895,7 @@ function expenseBody(db, body) {
   }
   return { value: out };
 }
-const expenseText = x => `${x.label} ${money(x.amount)} on ${x.loomName}` +
+const expenseText = x => `${x.label} ${money(x.amount)} on ${x.scope === "factory" ? "the factory" : x.loomName}` +
   `${x.warpName ? ` · warp ${x.warpName}` : ""}${x.bobbinName ? ` · bobbin ${x.bobbinName}` : ""}${x.subtype ? ` · ${x.subtype}` : ""}` +
   `${x.item ? ` · ${x.item}${x.qty ? ` × ${x.qty}` : ""}` : ""}${x.vendor ? ` · ${x.vendor}` : ""}`;
 app.post("/api/expenses", (req, res) => {
@@ -913,6 +927,33 @@ app.delete("/api/expenses/:id", (req, res) => {
   logEvent(db, req, "expense", `Expense removed: ${expenseText(x)}`);
   writeDb(req.factoryId, db);
   res.json({ removed: x.id });
+});
+// The factory's own expense types, per scope. A name can't repeat a built-in or another type of that scope.
+app.post("/api/expense-types", (req, res) => {
+  const db = readDb(req.factoryId);
+  const name = cleanText(req.body?.name).slice(0, 40);
+  const scope = cleanText(req.body?.scope);
+  if (!EXPENSE_SCOPES.includes(scope)) return res.status(400).json({ error: "Choose loom or factory expense." });
+  if (!name) return res.status(400).json({ error: "Enter the name of the new expense type." });
+  const builtin = Object.values(scope === "factory" ? FACTORY_EXPENSE_KINDS : LOOM_EXPENSE_KINDS);
+  const taken = [...builtin, ...db.expenseTypes.filter(t => t.scope === scope).map(t => t.name)];
+  if (taken.some(n => n.toLowerCase() === name.toLowerCase())) return res.status(409).json({ error: `There is already a type called ${name}.` });
+  const t = { id: id("ET"), name, scope, createdAt: new Date().toISOString() };
+  db.expenseTypes.push(t);
+  logEvent(db, req, "expense", `Expense type added: ${name} (${scope} expense)`);
+  writeDb(req.factoryId, db);
+  res.status(201).json(t);
+});
+app.delete("/api/expense-types/:id", (req, res) => {
+  const db = readDb(req.factoryId);
+  const t = db.expenseTypes.find(x => x.id === req.params.id);
+  if (!t) return res.status(404).json({ error: "Expense type not found." });
+  const used = db.expenses.filter(x => x.kind === t.id).length;
+  if (used) return res.status(409).json({ error: `${t.name} is used by ${used} expense${used === 1 ? "" : "s"}. Change or remove those first.` });
+  db.expenseTypes = db.expenseTypes.filter(x => x !== t);
+  logEvent(db, req, "expense", `Expense type removed: ${t.name}`);
+  writeDb(req.factoryId, db);
+  res.json({ removed: t.id });
 });
 
 function designBody(body) {

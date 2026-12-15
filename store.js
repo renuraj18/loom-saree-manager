@@ -8,7 +8,7 @@ const path = require("path");
 const crypto = require("crypto");
 const { LEGACY_DATA_FILE, ACCOUNTS_FILE, FACTORIES_DIR, writeJsonAtomic, readSettings, writeSettings } = require("./paths");
 
-const emptyFactoryData = () => ({ warps: [], looms: [], deliveries: [], clients: [], stockMoves: [], staff: [], designs: [], wagePayouts: [], wageDeductions: [], wageShifts: [], partyPayments: [], bobbins: [], expenses: [], activity: [] });
+const emptyFactoryData = () => ({ warps: [], looms: [], deliveries: [], clients: [], stockMoves: [], staff: [], designs: [], wagePayouts: [], wageDeductions: [], wageShifts: [], partyPayments: [], bobbins: [], expenses: [], expenseTypes: [], activity: [] });
 
 function newId(prefix) {
   return `${prefix}-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;

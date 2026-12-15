@@ -595,15 +595,16 @@ dialog::backdrop{background:rgba(28,18,70,.45);-webkit-backdrop-filter:blur(4px)
 
   <section id="view-expenses" hidden>
     <div class="boardhead">
-      <div><h2>Expenses</h2><p class="sub">What each loom costs you: warp joining, bobbin joining, spares and maintenance. <span id="expenseCount"></span></p></div>
-      <div class="headbtns"><button class="btn btn-inline ghostbtn" type="button" id="expReportBtn">📄 Report</button><button class="btn btn-inline" type="button" data-open-expense>+ Add expense</button></div>
+      <div><h2>Expenses</h2><p class="sub">What each loom costs you (warp and bobbin joining, spares, maintenance) and what the factory costs (electricity, rent...). <span id="expenseCount"></span></p></div>
+      <div class="headbtns"><button class="btn btn-inline ghostbtn" type="button" id="expReportBtn">📄 Report</button><button class="btn btn-inline" type="button" data-open-expense="factory">+ Factory expense</button><button class="btn btn-inline" type="button" data-open-expense="loom">+ Loom expense</button></div>
     </div>
     <div class="notice" id="expenseListNotice"></div>
-    <div class="stats stats5" id="expenseStats"></div>
+    <div class="stats stats3" id="expenseStats"></div>
     <section class="panel homepanel"><div class="sectionhead"><h2>By loom</h2></div><div id="expenseByLoom" class="tablewrap"></div></section>
+    <section class="panel homepanel"><div class="sectionhead"><h2>Factory expenses</h2></div><div id="expenseFactory" class="tablewrap"></div></section>
     <div class="logbar">
       <select id="expLoomFilter" aria-label="Loom"></select>
-      <select id="expKindFilter" aria-label="Expense type"><option value="">All types</option><option value="warp_join">Warp join</option><option value="bobbin_join">Bobbin join</option><option value="spares">Spares</option><option value="maintenance">Maintenance</option></select>
+      <select id="expKindFilter" aria-label="Expense type"></select>
       <input id="expSearch" type="search" placeholder="Search item, paid to, bill no., note" aria-label="Search expenses">
     </div>
     <section class="panel homepanel"><div id="expenseTable" class="tablewrap"></div></section>
@@ -623,11 +624,11 @@ dialog::backdrop{background:rgba(28,18,70,.45);-webkit-backdrop-filter:blur(4px)
   </dialog>
 
   <dialog id="expenseDialog" aria-labelledby="expenseDialogTitle">
-    <div class="dlghead"><h2 id="expenseDialogTitle">Add expense</h2><p>Record money spent on one loom.</p></div>
+    <div class="dlghead"><h2 id="expenseDialogTitle">Add expense</h2><p id="expenseDialogText">Record money spent on one loom.</p></div>
     <form id="expenseForm" class="dlgbody">
       <div class="two">
-        <div class="field"><label for="expLoom">Loom *</label><select id="expLoom" required></select></div>
-        <div class="field"><label for="expKind">Type *</label><select id="expKind"><option value="warp_join">Warp join</option><option value="bobbin_join">Bobbin join</option><option value="spares">Spares</option><option value="maintenance">Maintenance</option></select></div>
+        <div class="field" id="expLoomBox"><label for="expLoom">Loom *</label><select id="expLoom"></select></div>
+        <div class="field"><label for="expKind">Type *</label><select id="expKind"></select><div><button class="smallbtn danger" type="button" id="expTypeDel" hidden>Remove this type</button></div></div>
       </div>
       <div class="two">
         <div class="field"><label for="expAmount">Amount (₹) *</label><input id="expAmount" required type="number" min="0.01" step="0.01" inputmode="decimal"></div>
@@ -2723,76 +2724,131 @@ $("setupForm").addEventListener("submit",async e=>{
 });
 // ---- Log: every activity, newest first (stored server-side in db.activity) ----
 const LOG_TYPE={warp:["Warp","violet"],bobbin:["Bobbin","blue"],loom:["Loom","blue"],dispatch:["Dispatch","green"],delivery:["Delivery","red"],process:["Process",""],stock:["Stock","teal"],party:["Party","amber"],wages:["Wages","green"],expense:["Expense","amber"]};
-// Expenses: per-loom costs (warp join, bobbin join, spares, maintenance).
-const EXP_KINDS={warp_join:"Warp join",bobbin_join:"Bobbin join",spares:"Spares",maintenance:"Maintenance"};
+// Expenses: loom costs (per loom) and factory costs (not tied to a loom). Built-in types plus the factory's own
+// (db.expenseTypes, each for one scope). A record keeps its type id in `kind` and the name in `label`.
+const LOOM_EXP_KINDS={warp_join:"Warp join",bobbin_join:"Bobbin join",spares:"Spares",maintenance:"Maintenance"};
+const FACTORY_EXP_KINDS={electricity:"Electricity",rent:"Rent",transport:"Transport",other:"Other"};
 const EXP_SUBTYPES=["Routine service","Repair","Breakdown","Other"];
+const NEW_EXP_TYPE="__new", FACTORY_FILTER="__factory";
 const monthKey=v=>String(v||"").slice(0,7);
+const isFactoryExp=x=>x.scope==="factory";
+const expLabel=x=>x.label||x.kind;
+// [id, name] pairs for one scope: the built-in types first, then the factory's own.
+function expTypesFor(scope) {
+  const builtin=Object.entries(scope==="factory"?FACTORY_EXP_KINDS:LOOM_EXP_KINDS);
+  return [...builtin,...(db.expenseTypes||[]).filter(t=>t.scope===scope).map(t=>[t.id,t.name])];
+}
 function renderExpenses() {
   const all=db.expenses||[], today=todayISO(), month=monthKey(today);
   const sum=l=>l.reduce((t,x)=>t+x.amount,0);
   const loomSel=$("expLoomFilter"), keep=loomSel.value;
   const ids=new Set(db.looms.map(l=>l.id));
-  const gone=[...new Map(all.filter(x=>!ids.has(x.loomId)).map(x=>[x.loomId,x.loomName])).entries()];
-  loomSel.innerHTML='<option value="">All looms</option>'+db.looms.map(l=>`<option value="${esc(l.id)}">${esc(l.name)}</option>`).join("")+gone.map(([i,n])=>`<option value="${esc(i)}">${esc(n)} (removed)</option>`).join("");
+  const gone=[...new Map(all.filter(x=>!isFactoryExp(x)&&!ids.has(x.loomId)).map(x=>[x.loomId,x.loomName])).entries()];
+  loomSel.innerHTML='<option value="">All looms</option>'+db.looms.map(l=>`<option value="${esc(l.id)}">${esc(l.name)}</option>`).join("")+gone.map(([i,n])=>`<option value="${esc(i)}">${esc(n)} (removed)</option>`).join("")+`<option value="${FACTORY_FILTER}">Factory expenses</option>`;
   loomSel.value=[...loomSel.options].some(o=>o.value===keep)?keep:"";
-  const lf=loomSel.value, kf=$("expKindFilter").value, q=$("expSearch").value.trim().toLowerCase();
-  const list=all.filter(x=>(!lf||x.loomId===lf)&&(!kf||x.kind===kf)&&(!q||`${x.item||""} ${x.vendor||""} ${x.billNo||""} ${x.note||""} ${x.warpName||""} ${x.bobbinName||""} ${x.loomName}`.toLowerCase().includes(q)));
+  const kindSel=$("expKindFilter"), keepKind=kindSel.value;
+  kindSel.innerHTML='<option value="">All types</option>'+[...expTypesFor("loom"),...expTypesFor("factory")].map(([i,n])=>`<option value="${esc(i)}">${esc(n)}</option>`).join("");
+  kindSel.value=[...kindSel.options].some(o=>o.value===keepKind)?keepKind:"";
+  const lf=loomSel.value, kf=kindSel.value, q=$("expSearch").value.trim().toLowerCase();
+  const inLoomFilter=x=>!lf||(lf===FACTORY_FILTER?isFactoryExp(x):x.loomId===lf);
+  const list=all.filter(x=>inLoomFilter(x)&&(!kf||x.kind===kf)&&(!q||`${x.item||""} ${x.vendor||""} ${x.billNo||""} ${x.note||""} ${x.warpName||""} ${x.bobbinName||""} ${x.loomName||""}`.toLowerCase().includes(q)));
+  const loomAll=all.filter(x=>!isFactoryExp(x)), factAll=all.filter(isFactoryExp);
   $("expenseCount").textContent=plural(all.length,"entry").replace(/ys$/,"ies");
   $("expenseStats").innerHTML=`<div class="stat"><small>This month</small><strong>${money(sum(all.filter(x=>monthKey(x.date)===month)))}</strong></div>`+
-    Object.keys(EXP_KINDS).map(k=>`<div class="stat"><small>${EXP_KINDS[k]}</small><strong>${money(sum(all.filter(x=>x.kind===k)))}</strong></div>`).join("");
+    `<div class="stat"><small>Loom costs</small><strong>${money(sum(loomAll))}</strong></div>`+
+    `<div class="stat"><small>Factory costs</small><strong>${money(sum(factAll))}</strong></div>`;
+  const loomKinds=expTypesFor("loom"), factKinds=expTypesFor("factory");
   const rows=[...db.looms.map(l=>[l.id,l.name,false]),...gone.map(([i,n])=>[i,n,true])];
-  $("expenseByLoom").innerHTML=all.length?`<table><thead><tr><th>Loom</th>${Object.values(EXP_KINDS).map(n=>`<th>${n}</th>`).join("")}<th>This month</th><th>Total</th></tr></thead><tbody>${rows.map(([i,n,rm])=>{
-    const mine=all.filter(x=>x.loomId===i);
-    return `<tr><td><b>${esc(n)}</b>${rm?" (removed)":""}</td>${Object.keys(EXP_KINDS).map(k=>`<td>${money(sum(mine.filter(x=>x.kind===k)))}</td>`).join("")}<td>${money(sum(mine.filter(x=>monthKey(x.date)===month)))}</td><td><b>${money(sum(mine))}</b></td></tr>`;
-  }).join("")}</tbody></table>`:'<div class="empty">No expenses yet.</div>';
+  $("expenseByLoom").innerHTML=loomAll.length?`<table><thead><tr><th>Loom</th>${loomKinds.map(([,n])=>`<th>${esc(n)}</th>`).join("")}<th>This month</th><th>Total</th></tr></thead><tbody>${rows.map(([i,n,rm])=>{
+    const mine=loomAll.filter(x=>x.loomId===i);
+    return `<tr><td><b>${esc(n)}</b>${rm?" (removed)":""}</td>${loomKinds.map(([k])=>`<td>${money(sum(mine.filter(x=>x.kind===k)))}</td>`).join("")}<td>${money(sum(mine.filter(x=>monthKey(x.date)===month)))}</td><td><b>${money(sum(mine))}</b></td></tr>`;
+  }).join("")}</tbody></table>`:'<div class="empty">No loom expenses yet.</div>';
+  $("expenseFactory").innerHTML=factAll.length?`<table><thead><tr><th>Type</th><th>This month</th><th>Total</th></tr></thead><tbody>${factKinds.map(([k,n])=>{
+    const mine=factAll.filter(x=>x.kind===k);
+    return `<tr><td>${esc(n)}</td><td>${money(sum(mine.filter(x=>monthKey(x.date)===month)))}</td><td><b>${money(sum(mine))}</b></td></tr>`;
+  }).join("")}</tbody><tfoot><tr><td><b>Total</b></td><td><b>${money(sum(factAll.filter(x=>monthKey(x.date)===month)))}</b></td><td><b>${money(sum(factAll))}</b></td></tr></tfoot></table>`:'<div class="empty">No factory expenses yet.</div>';
   $("expenseTable").innerHTML=list.length?`<table><thead><tr><th>Date</th><th>Loom</th><th>Type</th><th>Details</th><th>Paid to</th><th>Bill no.</th><th>Amount</th><th></th></tr></thead><tbody>${list.map(x=>{
     const bits=[x.warpName&&`Warp ${x.warpName}`,x.bobbinName&&`Bobbin ${x.bobbinName}`,x.subtype,x.item&&`${x.item}${x.qty?` × ${fmt(x.qty)}`:""}`,x.note].filter(Boolean);
-    return `<tr data-exp="${esc(x.id)}" class="${flashIds.has(x.id)?"flash":""}"><td>${fmtDate(x.date)}</td><td>${esc(x.loomName)}</td><td><span class="pill">${esc(EXP_KINDS[x.kind]||x.kind)}</span></td><td class="logtext">${esc(bits.join(" · ")||"—")}</td><td>${esc(x.vendor||"—")}</td><td>${esc(x.billNo||"—")}</td><td><b>${money(x.amount)}</b></td><td class="rowacts"><button class="smallbtn" type="button" data-edit-exp>Edit</button><button class="smallbtn danger" type="button" data-del-exp title="Remove">${TRASH_ICON}</button></td></tr>`;
+    return `<tr data-exp="${esc(x.id)}" class="${flashIds.has(x.id)?"flash":""}"><td>${fmtDate(x.date)}</td><td>${isFactoryExp(x)?"<i>Factory</i>":esc(x.loomName)}</td><td><span class="pill">${esc(expLabel(x))}</span></td><td class="logtext">${esc(bits.join(" · ")||"—")}</td><td>${esc(x.vendor||"—")}</td><td>${esc(x.billNo||"—")}</td><td><b>${money(x.amount)}</b></td><td class="rowacts"><button class="smallbtn" type="button" data-edit-exp>Edit</button><button class="smallbtn danger" type="button" data-del-exp title="Remove">${TRASH_ICON}</button></td></tr>`;
   }).join("")}</tbody></table>`:`<div class="empty">${all.length?"No expense matches.":"No expenses yet."}</div>`;
 }
 ["expLoomFilter","expKindFilter"].forEach(i=>$(i).addEventListener("change",renderExpenses));
 $("expSearch").addEventListener("input",renderExpenses);
-let expenseEditId=null;
-// Shows only the detail fields that fit the chosen type.
+let expenseEditId=null, expenseScope="loom", expPrevType="";
+// Fills the type list for a scope (built-in, the factory's own, then "+ Add new type…") and selects `pick`.
+function fillExpTypes(scope,pick) {
+  const opts=expTypesFor(scope).map(([i,n])=>`<option value="${esc(i)}">${esc(n)}</option>`).join("");
+  $("expKind").innerHTML=opts+`<option value="${NEW_EXP_TYPE}">+ Add new type…</option>`;
+  $("expKind").value=pick&&[...$("expKind").options].some(o=>o.value===pick)?pick:$("expKind").options[0].value;
+  expPrevType=$("expKind").value;
+}
+// Shows only the fields that fit the chosen scope and type.
 function syncExpenseKind() {
-  const k=$("expKind").value;
+  const k=$("expKind").value, factory=expenseScope==="factory";
+  $("expLoomBox").hidden=factory; $("expLoom").required=!factory;
+  $("expTypeDel").hidden=!(db.expenseTypes||[]).some(t=>t.id===k);
   $("expWarpBox").hidden=k!=="warp_join"; $("expBobbinBox").hidden=k!=="bobbin_join"; $("expSubtypeBox").hidden=k!=="maintenance";
   $("expQtyBox").hidden=k!=="spares";
   $("expItemLabel").textContent={spares:"Spare part *",maintenance:"Work done (optional)"}[k]||"Details (optional)";
   $("expItem").required=k==="spares";
   $("expVendorLabel").textContent={spares:"Supplier / shop (optional)",maintenance:"Mechanic / done by (optional)"}[k]||"Paid to (optional)";
 }
-function openExpense(x) {
-  expenseEditId=x?x.id:null; $("expenseForm").reset(); hideNotice("expenseNotice");
-  $("expenseDialogTitle").textContent=x?"Edit expense":"Add expense"; $("expenseSubmit").textContent=x?"Save":"Add expense";
+// scope: "loom" or "factory" for a new expense; an existing expense keeps its own scope.
+function openExpense(x, scope="loom") {
+  expenseEditId=x?x.id:null; expenseScope=x?(isFactoryExp(x)?"factory":"loom"):scope;
+  $("expenseForm").reset(); hideNotice("expenseNotice");
+  const factory=expenseScope==="factory";
+  $("expenseDialogTitle").textContent=(x?"Edit ":"Add ")+(factory?"factory expense":"loom expense");
+  $("expenseDialogText").textContent=factory?"Record money spent on the factory as a whole, not on one loom.":"Record money spent on one loom.";
+  $("expenseSubmit").textContent=x?"Save":"Add expense";
   const opt=(v,t)=>`<option value="${esc(v)}">${esc(t)}</option>`;
   $("expLoom").innerHTML=opt("","Select loom")+db.looms.map(l=>opt(l.id,l.name)).join("");
   $("expWarp").innerHTML=opt("","— none —")+db.warps.map(w=>opt(w.id,w.name)).join("");
   $("expBobbin").innerHTML=opt("","— none —")+(db.bobbins||[]).map(b=>opt(b.id,b.name)).join("");
   $("expSubtype").innerHTML=EXP_SUBTYPES.map(t=>opt(t,t)).join("");
   $("expDate").value=todayISO();
+  fillExpTypes(expenseScope,x?x.kind:"");
   if(x){
-    $("expLoom").value=x.loomId; $("expKind").value=x.kind; $("expAmount").value=x.amount; $("expDate").value=x.date;
+    $("expLoom").value=x.loomId||""; $("expAmount").value=x.amount; $("expDate").value=x.date;
     $("expWarp").value=x.warpId||""; $("expBobbin").value=x.bobbinId||""; $("expSubtype").value=x.subtype||EXP_SUBTYPES[0];
     $("expItem").value=x.item||""; $("expQty").value=x.qty||""; $("expVendor").value=x.vendor||""; $("expBill").value=x.billNo||""; $("expNote").value=x.note||"";
   }
   syncExpenseKind(); $("expenseDialog").showModal(); $("expAmount").focus();
 }
-$("expKind").addEventListener("change",syncExpenseKind);
-document.querySelectorAll("[data-open-expense]").forEach(b=>b.addEventListener("click",()=>openExpense(null)));
+$("expKind").addEventListener("change",async()=>{
+  if($("expKind").value!==NEW_EXP_TYPE){ expPrevType=$("expKind").value; syncExpenseKind(); return; }
+  const what=expenseScope==="factory"?"factory":"loom";
+  const name=await ask({title:`New ${what} expense type`,text:`Name the new type. It is saved for ${what} expenses and listed in the filters from now on.`,ok:"Add type",
+    input:{label:"Type name",required:true,placeholder:expenseScope==="factory"?"e.g. Water bill":"e.g. Gear repair",value:""}});
+  if(!name){ $("expKind").value=expPrevType; syncExpenseKind(); return; }
+  try{
+    const t=await api("/api/expense-types",{method:"POST",body:JSON.stringify({name,scope:expenseScope})});
+    await refresh(); fillExpTypes(expenseScope,t.id); syncExpenseKind(); toast(`Type "${t.name}" added.`);
+  }catch(err){ $("expKind").value=expPrevType; syncExpenseKind(); notice("expenseNotice",err.message) }
+});
+$("expTypeDel").addEventListener("click",async()=>{
+  const t=(db.expenseTypes||[]).find(x=>x.id===$("expKind").value); if(!t) return;
+  if(!await ask({title:"Remove expense type",text:`Remove "${t.name}" from the list? This is refused while an expense uses it.`,ok:"Remove",danger:true})) return;
+  try{
+    await api(`/api/expense-types/${encodeURIComponent(t.id)}`,{method:"DELETE"});
+    await refresh(); fillExpTypes(expenseScope,""); syncExpenseKind(); toast(`Type "${t.name}" removed.`);
+  }catch(err){ notice("expenseNotice",err.message) }
+});
+document.querySelectorAll("[data-open-expense]").forEach(b=>b.addEventListener("click",()=>openExpense(null,b.dataset.openExpense)));
 $("expenseForm").addEventListener("submit",async e=>{
   e.preventDefault(); hideNotice("expenseNotice");
-  const body={loomId:$("expLoom").value,kind:$("expKind").value,amount:$("expAmount").value,date:$("expDate").value,warpId:$("expWarp").value,bobbinId:$("expBobbin").value,
+  const body={scope:expenseScope,loomId:$("expLoom").value,kind:$("expKind").value,amount:$("expAmount").value,date:$("expDate").value,warpId:$("expWarp").value,bobbinId:$("expBobbin").value,
     subtype:$("expSubtype").value,item:$("expItem").value,qty:$("expQty").value,vendor:$("expVendor").value,billNo:$("expBill").value,note:$("expNote").value};
   try{
     const x=await api(expenseEditId?`/api/expenses/${encodeURIComponent(expenseEditId)}`:"/api/expenses",{method:expenseEditId?"PUT":"POST",body:JSON.stringify(body)});
-    $("expenseDialog").close(); flashIds=new Set([x.id]); toast(expenseEditId?"Expense saved.":`${money(x.amount)} added to ${x.loomName}.`); await refresh();
+    $("expenseDialog").close(); flashIds=new Set([x.id]);
+    toast(expenseEditId?"Expense saved.":`${money(x.amount)} added to ${isFactoryExp(x)?"factory expenses":x.loomName}.`); await refresh();
   }catch(err){notice("expenseNotice",err.message)}
 });
 $("expenseTable").addEventListener("click",e=>{
   const row=e.target.closest("[data-exp]"), x=row&&(db.expenses||[]).find(y=>y.id===row.dataset.exp); if(!x) return;
   if(e.target.closest("[data-edit-exp]")) openExpense(x);
-  if(e.target.closest("[data-del-exp]")) removeItem(`/api/expenses/${encodeURIComponent(x.id)}`,`Remove this ${money(x.amount)} ${EXP_KINDS[x.kind]||""} expense?`,`It was recorded for ${x.loomName}.`,"Expense removed.");
+  if(e.target.closest("[data-del-exp]")) removeItem(`/api/expenses/${encodeURIComponent(x.id)}`,`Remove this ${money(x.amount)} ${expLabel(x)} expense?`,`It was recorded for ${isFactoryExp(x)?"the factory":x.loomName}.`,"Expense removed.");
 });
 // ---- Expense report (weekly / monthly): opens in the printable sheet view ----
 const dayAdd=(iso,n)=>{ const d=new Date(iso+"T00:00:00Z"); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10); };
@@ -2803,8 +2859,8 @@ function syncExpReport() {
 }
 $("expRepPeriod").addEventListener("change",syncExpReport);
 $("expReportBtn").addEventListener("click",()=>{
-  const gone=[...new Map((db.expenses||[]).filter(x=>!db.looms.some(l=>l.id===x.loomId)).map(x=>[x.loomId,x.loomName])).entries()];
-  $("expRepLoom").innerHTML='<option value="">All looms</option>'+db.looms.map(l=>`<option value="${esc(l.id)}">${esc(l.name)}</option>`).join("")+gone.map(([i,n])=>`<option value="${esc(i)}">${esc(n)} (removed)</option>`).join("");
+  const gone=[...new Map((db.expenses||[]).filter(x=>!isFactoryExp(x)&&!db.looms.some(l=>l.id===x.loomId)).map(x=>[x.loomId,x.loomName])).entries()];
+  $("expRepLoom").innerHTML='<option value="">All expenses</option>'+db.looms.map(l=>`<option value="${esc(l.id)}">${esc(l.name)}</option>`).join("")+gone.map(([i,n])=>`<option value="${esc(i)}">${esc(n)} (removed)</option>`).join("")+`<option value="${FACTORY_FILTER}">Factory expenses only</option>`;
   $("expRepDay").value=todayISO(); $("expRepMonth").value=todayISO().slice(0,7); syncExpReport(); $("expReportDialog").showModal();
 });
 $("expReportForm").addEventListener("submit",e=>{
@@ -2820,34 +2876,44 @@ $("expReportForm").addEventListener("submit",e=>{
   $("expReportDialog").close(); openExpenseReport({from,to,label,loomId:$("expRepLoom").value});
 });
 function openExpenseReport({from,to,label,loomId}) {
-  const f=currentFactory(), all=(db.expenses||[]).filter(x=>x.date>=from&&x.date<=to&&(!loomId||x.loomId===loomId));
+  const f=currentFactory();
+  const inScope=x=>!loomId||(loomId===FACTORY_FILTER?isFactoryExp(x):x.loomId===loomId);
+  const all=(db.expenses||[]).filter(x=>x.date>=from&&x.date<=to&&inScope(x));
   const list=[...all].sort((a,b)=>a.date.localeCompare(b.date)||a.createdAt.localeCompare(b.createdAt));
-  const sum=l=>r2(l.reduce((t,x)=>t+x.amount,0)), kinds=Object.keys(EXP_KINDS);
-  const looms=[...new Map(list.map(x=>[x.loomId,x.loomName])).entries()];
-  const loomName=loomId?(looms[0]?.[1]||db.looms.find(l=>l.id===loomId)?.name||""):"All looms";
+  const sum=l=>r2(l.reduce((t,x)=>t+x.amount,0));
+  const loomList=list.filter(x=>!isFactoryExp(x)), factList=list.filter(isFactoryExp);
+  const loomKinds=expTypesFor("loom"), factKinds=expTypesFor("factory");
+  const looms=[...new Map(loomList.map(x=>[x.loomId,x.loomName])).entries()];
+  const scopeName=loomId===FACTORY_FILTER?"Factory expenses":loomId?(looms[0]?.[1]||db.looms.find(l=>l.id===loomId)?.name||""):"All expenses";
   const detail=x=>[x.warpName&&`Warp ${x.warpName}`,x.bobbinName&&`Bobbin ${x.bobbinName}`,x.subtype,x.item&&`${x.item}${x.qty?` × ${fmt(x.qty)}`:""}`,x.note].filter(Boolean).join(" · ");
   const period=`${fmtDate(from)} – ${fmtDate(to)}`, title=`${label} expense report`;
+  const showLoom=loomId!==FACTORY_FILTER, showFactory=!loomId||loomId===FACTORY_FILTER;
   $("sheetTitle").textContent=title;
   $("sheetPage").innerHTML=`<div class="ws-head"><div style="display:flex;gap:12px;align-items:center"><img src="img/thari-logo-640.png" alt=""><div><h1>${esc(f?.name||"My Thari")}</h1><p>${esc([f?.location,f?.ownerName].filter(Boolean).join(" · "))}</p></div></div>
-      <div class="ws-title"><h2>${esc(title)}</h2><p><b>${esc(period)}</b></p><p>${esc(loomName)} · ${esc(whenStamp(new Date().toISOString()))}</p></div></div>
-    <div class="ws-totals"><div>Entries<b>${fmt(list.length)}</b></div>${kinds.slice(0,3).map(k=>`<div>${EXP_KINDS[k]}<b>${money(sum(list.filter(x=>x.kind===k)))}</b></div>`).join("")}<div class="pay">Total spent<b>${money(sum(list))}</b></div></div>
-    <h3>By loom</h3>
-    <table><thead><tr><th>Loom</th>${kinds.map(k=>`<th class="n">${EXP_KINDS[k]}</th>`).join("")}<th class="n">Total</th></tr></thead><tbody>
-      ${looms.length?looms.map(([i,n])=>{ const m=list.filter(x=>x.loomId===i); return `<tr><td><b>${esc(n)}</b></td>${kinds.map(k=>`<td class="n">${money(sum(m.filter(x=>x.kind===k)))}</td>`).join("")}<td class="n"><b>${money(sum(m))}</b></td></tr>`; }).join(""):`<tr><td colspan="${kinds.length+2}">No expenses in this period</td></tr>`}
-      <tr class="tot"><td>Total</td>${kinds.map(k=>`<td class="n">${money(sum(list.filter(x=>x.kind===k)))}</td>`).join("")}<td class="n">${money(sum(list))}</td></tr>
-    </tbody></table>
+      <div class="ws-title"><h2>${esc(title)}</h2><p><b>${esc(period)}</b></p><p>${esc(scopeName)} · ${esc(whenStamp(new Date().toISOString()))}</p></div></div>
+    <div class="ws-totals"><div>Entries<b>${fmt(list.length)}</b></div><div>Loom costs<b>${money(sum(loomList))}</b></div><div>Factory costs<b>${money(sum(factList))}</b></div><div class="pay">Total spent<b>${money(sum(list))}</b></div></div>
+    ${showLoom?`<h3>By loom</h3>
+    <table><thead><tr><th>Loom</th>${loomKinds.map(([,n])=>`<th class="n">${esc(n)}</th>`).join("")}<th class="n">Total</th></tr></thead><tbody>
+      ${looms.length?looms.map(([i,n])=>{ const m=loomList.filter(x=>x.loomId===i); return `<tr><td><b>${esc(n)}</b></td>${loomKinds.map(([k])=>`<td class="n">${money(sum(m.filter(x=>x.kind===k)))}</td>`).join("")}<td class="n"><b>${money(sum(m))}</b></td></tr>`; }).join(""):`<tr><td colspan="${loomKinds.length+2}">No loom expenses in this period</td></tr>`}
+      <tr class="tot"><td>Total</td>${loomKinds.map(([k])=>`<td class="n">${money(sum(loomList.filter(x=>x.kind===k)))}</td>`).join("")}<td class="n">${money(sum(loomList))}</td></tr>
+    </tbody></table>`:""}
+    ${showFactory?`<h3>Factory expenses</h3>
+    <table><thead><tr><th>Type</th><th class="n">Amount</th></tr></thead><tbody>
+      ${factKinds.map(([k,n])=>`<tr><td>${esc(n)}</td><td class="n">${money(sum(factList.filter(x=>x.kind===k)))}</td></tr>`).join("")}
+      <tr class="tot"><td>Total</td><td class="n">${money(sum(factList))}</td></tr>
+    </tbody></table>`:""}
     <h3>All entries</h3>
     <table><thead><tr><th>Date</th><th>Loom</th><th>Type</th><th>Details</th><th>Paid to</th><th>Bill no.</th><th class="n">Amount</th></tr></thead><tbody>
-      ${list.length?list.map(x=>`<tr><td>${fmtDate(x.date)}</td><td>${esc(x.loomName)}</td><td>${esc(EXP_KINDS[x.kind]||x.kind)}</td><td>${esc(detail(x)||"—")}</td><td>${esc(x.vendor||"—")}</td><td>${esc(x.billNo||"—")}</td><td class="n">${money(x.amount)}</td></tr>`).join(""):'<tr><td colspan="7">No expenses in this period</td></tr>'}
+      ${list.length?list.map(x=>`<tr><td>${fmtDate(x.date)}</td><td>${isFactoryExp(x)?"Factory":esc(x.loomName)}</td><td>${esc(expLabel(x))}</td><td>${esc(detail(x)||"—")}</td><td>${esc(x.vendor||"—")}</td><td>${esc(x.billNo||"—")}</td><td class="n">${money(x.amount)}</td></tr>`).join(""):'<tr><td colspan="7">No expenses in this period</td></tr>'}
       <tr class="tot"><td colspan="6">Total</td><td class="n">${money(sum(list))}</td></tr>
     </tbody></table>
     <div class="ws-foot">My Thari · Track all my loom production</div>`;
   sheetCsv=()=>{
     const q=v=>{ const t=String(v??""); return /[",\n]/.test(t)?`"${t.replace(/"/g,'""')}"`:t; };
-    const rows=[[title],["Factory",f?.name||""],["Period",`${fmtDate(from)} to ${fmtDate(to)}`],["Loom",loomName],[],["Date","Loom","Type","Kind","Item","Quantity","Warp","Bobbin","Paid to","Bill no.","Note","Amount"],
-      ...list.map(x=>[x.date,x.loomName,EXP_KINDS[x.kind]||x.kind,x.subtype||"",x.item||"",x.qty||"",x.warpName||"",x.bobbinName||"",x.vendor||"",x.billNo||"",x.note||"",x.amount]),
+    const rows=[[title],["Factory",f?.name||""],["Period",`${fmtDate(from)} to ${fmtDate(to)}`],["Scope",scopeName],[],["Date","Loom","Type","Kind","Item","Quantity","Warp","Bobbin","Paid to","Bill no.","Note","Amount"],
+      ...list.map(x=>[x.date,isFactoryExp(x)?"Factory":x.loomName,expLabel(x),x.subtype||"",x.item||"",x.qty||"",x.warpName||"",x.bobbinName||"",x.vendor||"",x.billNo||"",x.note||"",x.amount]),
       [],["Total",...Array(10).fill(""),sum(list)]];
-    saveBlob(new Blob(["\ufeff"+rows.map(r=>r.map(q).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}),`my-thari-expenses-${label.toLowerCase()}-${from}.csv`);
+    saveBlob(new Blob(["﻿"+rows.map(r=>r.map(q).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}),`my-thari-expenses-${label.toLowerCase()}-${from}.csv`);
   };
   document.body.classList.add("sheet-open"); $("sheetView").hidden=false; $("sheetView").scrollTop=0;
 }
