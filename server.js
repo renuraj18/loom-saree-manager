@@ -232,7 +232,7 @@ app.get("/api/events", events.eventsRoute(userFromToken, user => {
 // The party app (public/party.html): see party.js.
 app.use("/api/party", requireAuth, requireParty, license.needPartyEdition, party({ readDb, writeDb, logEvent, loomState: (db, l) => loomState(db, l), newId: id }));
 // Everything below works on one factory's data and needs a signed-in user with access to it.
-app.use(["/api/data", "/api/warps", "/api/bobbins", "/api/looms", "/api/deliveries", "/api/clients", "/api/stock", "/api/order", "/api/staff", "/api/designs", "/api/wages", "/api/expenses", "/api/weft", "/api/requests", "/api/shipments", "/api/announcements"], requireAuth, factoryScope);
+app.use(["/api/data", "/api/warps", "/api/bobbins", "/api/looms", "/api/deliveries", "/api/clients", "/api/stock", "/api/order", "/api/staff", "/api/designs", "/api/wages", "/api/expenses", "/api/weft", "/api/weft-levels", "/api/requests", "/api/shipments", "/api/announcements"], requireAuth, factoryScope);
 // In a factory a party has registered, looms and designs are set up by the party (party app). Owners keep
 // running them; an admin can still change anything.
 const setupByParty = (req, res, next) => req.user.role !== "admin" && party.partyManaged(req.factory)
@@ -259,7 +259,7 @@ app.use(["/api/staff", "/api/designs", "/api/wages", "/api/looms/:id/setup"], ne
 // Stock-only factories have no looms to cost, so Expenses is off for them too (it follows the Wages module).
 app.use("/api/expenses", needModule("wages", "Expenses"));
 // Weft is tracked per design, so it follows the Wages module too.
-app.use("/api/weft", needModule("wages", "Weft"));
+app.use(["/api/weft", "/api/weft-levels"], needModule("wages", "Weft"));
 // Design images and staff photos are left out (only hasImage); the page loads each one from
 // /api/designs/:id/image or /api/staff/:id/image.
 const noImage = ({ image, ...rest }) => ({ ...rest, hasImage: !!image });
@@ -992,8 +992,38 @@ function weftBody(db, body) {
   if (designId && !design) return { error: "Design not found." };
   const part = cleanText(body.part);
   if (part && !WEFT_PARTS[part]) return { error: "Choose main weft, meena 1, meena 2 or jari." };
-  return { value: { kind, grams: Math.round(grams * 10) / 10, date, part, partName: WEFT_PARTS[part] || "", designId: design?.id || null, designNo: design?.number || "", designName: design?.name || "",
-    colour: cleanText(body.colour).slice(0, 60), vendor: cleanText(body.vendor).slice(0, 120), billNo: cleanText(body.billNo).slice(0, 60), note: cleanText(body.note).slice(0, 500) } };
+  // Optional purchase rate per kg (received entries only). The value is worked out from the grams.
+  const rateRaw = body.rate;
+  const rate = kind === "in" && rateRaw !== "" && rateRaw != null ? rateField(rateRaw) : null;
+  if (kind === "in" && rateRaw !== "" && rateRaw != null && rate == null) return { error: "Rate per kg must be a number above zero." };
+  const g = Math.round(grams * 10) / 10;
+  return { value: { kind, grams: g, date, part, partName: WEFT_PARTS[part] || "", designId: design?.id || null, designNo: design?.number || "", designName: design?.name || "",
+    colour: cleanText(body.colour).slice(0, 60), vendor: cleanText(body.vendor).slice(0, 120), billNo: cleanText(body.billNo).slice(0, 60), note: cleanText(body.note).slice(0, 500),
+    rate, amount: rate == null ? null : round2(rate * g / 1000) } };
+}
+// Weft left (grams): received − taken out − used by dispatches (each dispatch takes sarees × grams of every part it
+// snapshotted). With a part, only that type; without, every type. Mirrors weftTotals() on the page.
+function weftBalanceOf(db, part, entries = db.weftStock) {
+  let bal = 0;
+  for (const x of entries) if (part === undefined || (x.part || "") === part) bal += x.kind === "in" ? x.grams : -x.grams;
+  for (const d of db.deliveries) {
+    if (!d.weftGrams) continue;
+    for (const p of (d.weft?.length ? d.weft : [{ kind: "main", grams: d.weftGrams }])) if (part === undefined || p.kind === part) bal -= d.sarees * p.grams;
+  }
+  return round1(bal);
+}
+// Refuses an entry change that leaves a type (or the total) short: below zero and lower than before.
+// Dispatches themselves are not blocked (production goes ahead), so a short balance can still come from them.
+function weftShortError(db, before, after, touched) {
+  const keys = [...new Set(touched.map(x => x.part || "").filter(Boolean))].concat([undefined]);
+  for (const key of keys) {
+    const a = weftBalanceOf(db, key, after), b = weftBalanceOf(db, key, before);
+    if (a < -1e-9 && a < b - 1e-9) {
+      const name = key ? WEFT_PARTS[key] : "weft";
+      return `Only ${Math.max(0, b)} g of ${name} in stock. This would take out more than that.`;
+    }
+  }
+  return null;
 }
 const weftText = x => `${x.kind === "in" ? "Weft received" : "Weft taken out"} ${x.grams} g${x.partName ? ` · ${x.partName}` : ""}${x.designNo ? ` · design ${x.designNo}` : ""}${x.colour ? ` · ${x.colour}` : ""}${x.vendor ? ` · ${x.vendor}` : ""}`;
 app.post("/api/weft", (req, res) => {
@@ -1001,6 +1031,8 @@ app.post("/api/weft", (req, res) => {
   const r = weftBody(db, req.body || {});
   if (r.error) return res.status(400).json({ error: r.error });
   const x = { id: id("WFT"), ...r.value, by: actor(req), createdAt: new Date().toISOString() };
+  const short = weftShortError(db, db.weftStock, [x, ...db.weftStock], [x]);
+  if (short) return res.status(400).json({ error: short });
   db.weftStock.unshift(x);
   logEvent(db, req, "weft", weftText(x));
   writeDb(req.factoryId, db);
@@ -1012,15 +1044,38 @@ app.put("/api/weft/:id", (req, res) => {
   if (!x) return res.status(404).json({ error: "Weft entry not found." });
   const r = weftBody(db, req.body || {});
   if (r.error) return res.status(400).json({ error: r.error });
+  const next = { ...x, ...r.value };
+  const short = weftShortError(db, db.weftStock, db.weftStock.map(e => e === x ? next : e), [x, next]);
+  if (short) return res.status(400).json({ error: short });
   Object.assign(x, r.value, { updatedAt: new Date().toISOString() });
   logEvent(db, req, "weft", `${weftText(x)} (edited)`);
   writeDb(req.factoryId, db);
   res.json(x);
 });
+// Warn-below level per weft type, in grams (empty = no warning). The Weft page shows LOW under a type's level.
+app.put("/api/weft-levels", (req, res) => {
+  const db = readDb(req.factoryId);
+  const levels = {};
+  for (const [kind, v] of Object.entries(req.body?.levels || {})) {
+    if (!WEFT_PARTS[kind]) return res.status(400).json({ error: "Choose main weft, meena 1, meena 2 or jari." });
+    if (v === "" || v == null) continue;
+    const g = positiveNumber(v);
+    if (!g) return res.status(400).json({ error: `${WEFT_PARTS[kind]} warn level must be a number above zero, or left empty.` });
+    levels[kind] = round1(g);
+  }
+  const was = db.weftLevels || {};
+  const changed = Object.keys(WEFT_PARTS).filter(k => (was[k] || null) !== (levels[k] || null));
+  db.weftLevels = levels;
+  if (changed.length) logEvent(db, req, "weft", `Warn levels set: ${changed.map(k => `${WEFT_PARTS[k]} ${levels[k] ? `${levels[k]} g` : "off"}`).join(", ")}`);
+  writeDb(req.factoryId, db);
+  res.json({ levels });
+});
 app.delete("/api/weft/:id", (req, res) => {
   const db = readDb(req.factoryId);
   const x = db.weftStock.find(e => e.id === req.params.id);
   if (!x) return res.status(404).json({ error: "Weft entry not found." });
+  const short = weftShortError(db, db.weftStock, db.weftStock.filter(e => e !== x), [x]);
+  if (short) return res.status(400).json({ error: short });
   db.weftStock = db.weftStock.filter(e => e !== x);
   logEvent(db, req, "weft", `${weftText(x)} (removed)`);
   writeDb(req.factoryId, db);

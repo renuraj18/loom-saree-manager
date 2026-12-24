@@ -375,7 +375,7 @@
     <div class="notice" id="weftListNotice"></div>
     <div class="stats stats5" id="weftStats"></div>
     <section class="panel homepanel"><div class="sectionhead"><h2>By design</h2><span>Set grams per saree on the Designs page</span></div><div id="weftByDesign" class="tablewrap"></div></section>
-    <section class="panel homepanel"><div class="sectionhead"><h2>By weft type</h2><span>Main weft, Meena 1, Meena 2, Jari</span></div><div id="weftByPart" class="tablewrap"></div></section>
+    <section class="panel homepanel"><div class="sectionhead"><h2>By weft type</h2><span>Set a warn-below level in kg, then save</span><button class="smallbtn" type="button" id="weftLevelSave">Save warn levels</button></div><div class="notice" id="weftLevelNotice"></div><div id="weftByPart" class="tablewrap"></div></section>
     <div class="logbar">
       <select id="weftDesignFilter" aria-label="Design"></select>
       <select id="weftKindFilter" aria-label="Entry type"><option value="">Received and taken out</option><option value="in">Received</option><option value="out">Taken out</option></select>
@@ -385,11 +385,11 @@
   </section>
 
   <dialog id="weftDialog" aria-labelledby="weftDialogTitle">
-    <div class="dlghead"><h2 id="weftDialogTitle">Weft received</h2><p id="weftDialogSub">Add weft yarn to stock, in grams.</p></div>
+    <div class="dlghead"><h2 id="weftDialogTitle">Weft received</h2><p id="weftDialogSub">Add weft yarn to stock, in kg or grams. A rate per kg is optional.</p></div>
     <form id="weftForm" class="dlgbody">
       <div class="two">
         <div class="field"><label for="weftKind">Entry *</label><select id="weftKind"><option value="in">Received (into stock)</option><option value="out">Taken out (wastage, returned, other use)</option></select></div>
-        <div class="field"><label for="weftGramsIn">Weight (grams) *</label><input id="weftGramsIn" required type="number" min="0.1" step="any" inputmode="decimal" placeholder="e.g. 5000"></div>
+        <div class="field"><label for="weftGramsIn">Weight *</label><div class="colorpair"><input id="weftGramsIn" required type="number" min="0.1" step="any" inputmode="decimal" placeholder="e.g. 5"><select id="weftUnit" aria-label="Weight unit"><option value="kg">kg</option><option value="g">grams</option></select></div></div>
       </div>
       <div class="two">
         <div class="field"><label for="weftPart">Weft type (optional)</label><select id="weftPart"><option value="">— not specified —</option><option value="main">Main weft</option><option value="meena1">Meena 1</option><option value="meena2">Meena 2</option><option value="jari">Jari</option></select></div>
@@ -397,6 +397,7 @@
       </div>
       <div class="two">
         <div class="field"><label for="weftDate">Date *</label><input id="weftDate" required type="date"></div>
+        <div class="field" id="weftRateBox"><label for="weftRate">Rate per kg, ₹ (optional)</label><input id="weftRate" type="number" min="0.01" step="0.01" inputmode="decimal"></div>
       </div>
       <div class="two">
         <div class="field"><label for="weftColour">Colour / count (optional)</label><input id="weftColour" maxlength="60"></div>
@@ -2704,13 +2705,21 @@ function renderWeft() {
     `<div class="stat"><small>Received</small><strong>${gms(sum("inG"))}</strong></div>`+
     `<div class="stat"><small>Used by dispatches</small><strong>${gms(sum("used"))}</strong></div>`+
     `<div class="stat"><small>Used this month</small><strong>${gms(sum("usedMonth"))}</strong></div>`+
-    `<div class="stat"><small>Taken out</small><strong>${gms(sum("outG"))}</strong></div>`;
+    `<div class="stat"><small>Taken out</small><strong>${gms(sum("outG"))}</strong></div>`+
+    `<div class="stat"><small>Bought value</small><strong>${money(all.reduce((t,x)=>t+(x.kind==="in"&&x.amount?x.amount:0),0))}</strong></div>`;
   $("weftByDesign").innerHTML=rows.length?`<table><thead><tr><th>Design</th><th>Per saree</th><th>Sarees woven</th><th>Received</th><th>Taken out</th><th>Used</th><th>Balance</th></tr></thead><tbody>${rows.map(r=>
     `<tr><td><b>${esc(r.no)}</b>${r.name?` <span class="hint">${esc(r.name)}</span>`:""}</td><td>${r.perSaree?esc(weftSummary((db.designs||[]).find(d=>d.id===r.id))||`${fmt(r.perSaree)} g`):'<span class="hint">not set</span>'}</td><td>${fmt(r.sarees)}</td><td>${gms(r.inG)}</td><td>${gms(r.outG)}</td><td>${gms(r.used)}</td><td><b style="${r.balance<0?"color:#b91c1c":""}">${gms(r.balance)}</b></td></tr>`).join("")}</tbody></table>`:'<div class="empty">No designs yet. Add a design with its weft grams per saree.</div>';
-  const pr=(rows.parts||[]).filter(p=>p.inG||p.outG||p.used);
-  $("weftByPart").innerHTML=pr.length?`<table><thead><tr><th>Type</th><th>Received</th><th>Taken out</th><th>Used</th><th>Balance</th></tr></thead><tbody>${pr.map(p=>`<tr><td><b>${esc(WEFT_PARTS[p.kind]||"Not specified")}</b></td><td>${gms(p.inG)}</td><td>${gms(p.outG)}</td><td>${gms(p.used)}</td><td><b style="${p.balance<0?"color:#b91c1c":""}">${gms(p.balance)}</b></td></tr>`).join("")}</tbody></table>`:'<div class="empty">No weft recorded yet.</div>';
+  // Every type is listed (so it can get a warn level); "Not specified" only when it has entries.
+  const levels=db.weftLevels||{};
+  const pr=(rows.parts||[]).filter(p=>p.kind||p.inG||p.outG||p.used);
+  const typeRows=Object.keys(WEFT_PARTS).map(k=>pr.find(p=>p.kind===k)||{kind:k,inG:0,outG:0,used:0,balance:0}).concat(pr.filter(p=>!p.kind&&(p.inG||p.outG)));
+  $("weftByPart").innerHTML=`<table><thead><tr><th>Type</th><th>Received</th><th>Taken out</th><th>Used</th><th>Balance</th><th>Warn below (kg)</th></tr></thead><tbody>${typeRows.map(p=>{
+    const low=levels[p.kind]!=null&&p.balance<levels[p.kind];
+    return `<tr><td><b>${esc(WEFT_PARTS[p.kind]||"Not specified")}</b></td><td>${gms(p.inG)}</td><td>${gms(p.outG)}</td><td>${gms(p.used)}</td><td><b style="${p.balance<0?"color:#b91c1c":""}">${gms(p.balance)}</b>${low?' <span class="pill amber">LOW</span>':""}</td>`+
+      `<td>${p.kind?`<input type="number" min="0" step="any" inputmode="decimal" data-weft-level="${esc(p.kind)}" value="${levels[p.kind]!=null?levels[p.kind]/1000:""}" aria-label="Warn below for ${esc(WEFT_PARTS[p.kind])}" style="width:110px">`:"—"}</td></tr>`;
+  }).join("")}</tbody></table>`;
   $("weftTable").innerHTML=list.length?`<table><thead><tr><th>Date</th><th>Entry</th><th>Type</th><th>Design</th><th>Weight</th><th>Colour / count</th><th>Supplier</th><th>Bill no.</th><th>Note</th><th></th></tr></thead><tbody>${list.map(x=>
-    `<tr data-weft="${esc(x.id)}" class="${flashIds.has(x.id)?"flash":""}"><td>${fmtDate(x.date)}</td><td><span class="pill ${x.kind==="in"?"green":"gray"}">${x.kind==="in"?"Received":"Taken out"}</span></td><td>${esc(x.partName||"—")}</td><td>${esc(x.designNo||"—")}</td><td><b>${x.kind==="in"?"+":"−"}${gms(x.grams)}</b></td><td>${esc(x.colour||"—")}</td><td>${esc(x.vendor||"—")}</td><td>${esc(x.billNo||"—")}</td><td class="logtext">${esc(x.note||"—")}</td><td class="rowacts"><button class="smallbtn" type="button" data-edit-weft>Edit</button><button class="smallbtn danger" type="button" data-del-weft title="Remove">${TRASH_ICON}</button></td></tr>`).join("")}</tbody></table>`:`<div class="empty">${all.length?"No entry matches.":"No weft recorded yet."}</div>`;
+    `<tr data-weft="${esc(x.id)}" class="${flashIds.has(x.id)?"flash":""}"><td>${fmtDate(x.date)}</td><td><span class="pill ${x.kind==="in"?"green":"gray"}">${x.kind==="in"?"Received":"Taken out"}</span></td><td>${esc(x.partName||"—")}</td><td>${esc(x.designNo||"—")}</td><td><b>${x.kind==="in"?"+":"−"}${gms(x.grams)}</b>${x.rate?` <span class="hint">₹${fmt(x.rate)}/kg · ${money(x.amount)}</span>`:""}</td><td>${esc(x.colour||"—")}</td><td>${esc(x.vendor||"—")}</td><td>${esc(x.billNo||"—")}</td><td class="logtext">${esc(x.note||"—")}</td><td class="rowacts"><button class="smallbtn" type="button" data-edit-weft>Edit</button><button class="smallbtn danger" type="button" data-del-weft title="Remove">${TRASH_ICON}</button></td></tr>`).join("")}</tbody></table>`:`<div class="empty">${all.length?"No entry matches.":"No weft recorded yet."}</div>`;
 }
 ["weftDesignFilter","weftKindFilter"].forEach(i=>$(i).addEventListener("change",renderWeft));
 $("weftSearch").addEventListener("input",renderWeft);
@@ -2721,17 +2730,30 @@ function openWeft(x,kind) {
   $("weftDialogTitle").textContent=x?"Edit weft entry":k==="out"?"Take out weft":"Weft received"; $("weftSubmit").textContent=x?"Save":"Add";
   $("weftDesign").innerHTML='<option value="">— none —</option>'+(db.designs||[]).map(d=>`<option value="${esc(d.id)}">${esc(d.number)}${d.name?` · ${esc(d.name)}`:""}</option>`).join("");
   $("weftKind").value=k; $("weftDate").value=x?x.date:todayISO();
-  if(x){ $("weftGramsIn").value=x.grams; $("weftDesign").value=x.designId||""; $("weftPart").value=x.part||""; $("weftColour").value=x.colour||""; $("weftVendor").value=x.vendor||""; $("weftBill").value=x.billNo||""; $("weftNote").value=x.note||""; }
+  $("weftUnit").value="kg"; $("weftRateBox").hidden=k!=="in";
+  if(x){ $("weftUnit").value="g"; $("weftGramsIn").value=x.grams; $("weftRate").value=x.rate||""; $("weftDesign").value=x.designId||""; $("weftPart").value=x.part||""; $("weftColour").value=x.colour||""; $("weftVendor").value=x.vendor||""; $("weftBill").value=x.billNo||""; $("weftNote").value=x.note||""; $("weftRateBox").hidden=x.kind!=="in"; }
   $("weftDialog").showModal(); $("weftGramsIn").focus();
 }
 document.querySelectorAll("[data-open-weft]").forEach(b=>b.addEventListener("click",()=>openWeft(null,b.dataset.openWeft)));
 $("weftForm").addEventListener("submit",async e=>{
   e.preventDefault(); hideNotice("weftNotice");
-  const body={kind:$("weftKind").value,grams:$("weftGramsIn").value,designId:$("weftDesign").value,part:$("weftPart").value,date:$("weftDate").value,colour:$("weftColour").value,vendor:$("weftVendor").value,billNo:$("weftBill").value,note:$("weftNote").value};
+  // The weight is typed in kg or grams; the server stores grams.
+  const grams=Number($("weftGramsIn").value)*($("weftUnit").value==="kg"?1000:1);
+  const body={kind:$("weftKind").value,grams:grams?Math.round(grams*10)/10:"",rate:$("weftKind").value==="in"?$("weftRate").value:"",designId:$("weftDesign").value,part:$("weftPart").value,date:$("weftDate").value,colour:$("weftColour").value,vendor:$("weftVendor").value,billNo:$("weftBill").value,note:$("weftNote").value};
   try{
     const x=await api(weftEditId?`/api/weft/${encodeURIComponent(weftEditId)}`:"/api/weft",{method:weftEditId?"PUT":"POST",body:JSON.stringify(body)});
     $("weftDialog").close(); flashIds=new Set([x.id]); toast(weftEditId?"Weft entry saved.":`${gms(x.grams)} ${x.kind==="in"?"added to":"taken out of"} weft stock.`); await refresh();
   }catch(err){notice("weftNotice",err.message)}
+});
+// Warn-below levels: typed in kg in the By weft type table, saved in grams.
+$("weftLevelSave").addEventListener("click",async()=>{
+  hideNotice("weftLevelNotice");
+  const levels={};
+  document.querySelectorAll("[data-weft-level]").forEach(i=>{ levels[i.dataset.weftLevel]=i.value===""?"":Number(i.value)*1000; });
+  try{
+    await api("/api/weft-levels",{method:"PUT",body:JSON.stringify({levels})});
+    toast("Warn levels saved."); await refresh();
+  }catch(err){notice("weftLevelNotice",err.message)}
 });
 $("weftTable").addEventListener("click",e=>{
   const row=e.target.closest("[data-weft]"), x=row&&(db.weftStock||[]).find(y=>y.id===row.dataset.weft); if(!x) return;
