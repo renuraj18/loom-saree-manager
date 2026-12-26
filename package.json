@@ -1,6 +1,6 @@
 {
   "name": "my-thari",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "My Thari – track warps, looms, saree production, stock and dispatch across factories",
   "main": "launcher.js",
   "repository": "github:renuraj18/loom-saree-manager",
