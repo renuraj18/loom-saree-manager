@@ -266,6 +266,8 @@ dialog::backdrop{background:rgba(28,18,70,.45);-webkit-backdrop-filter:blur(4px)
 .dlghead{background:var(--grad);color:#fff;padding:20px 22px}.dlghead h2{margin:0;font-size:20px}.dlghead p{margin:5px 0 0;font-size:13px;opacity:.88}
 .dlgbody{padding:8px 22px 22px}.dlgfoot{display:flex;gap:10px;margin-top:16px}.btn.ghostbtn{background:#f1effa;color:var(--ink);box-shadow:none}
 @media(max-width:850px){.homegrid{grid-template-columns:minmax(0,1fr)}}
+.reportrow{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.reportrow select{width:auto;min-width:220px}
+.facmods{display:grid;gap:8px;margin:8px 0}
 </style>
 </head>
 <body>
@@ -301,15 +303,17 @@ dialog::backdrop{background:rgba(28,18,70,.45);-webkit-backdrop-filter:blur(4px)
     <a class="tab" href="#home">Home</a>
     <a class="tab" href="#loomlist">Looms</a>
     <a class="tab" href="#warps">Warp</a>
-    <a class="tab" href="#bobbins">Bobbin</a>
+    <a class="tab" href="#bobbins" data-mod="bobbins">Bobbin</a>
     <a class="tab" href="#looms">Production</a>
     <a class="tab" href="#process" data-mod="stock" data-direct-hide>Process</a>
     <a class="tab" href="#stock" data-mod="stock">Stock</a>
+    <a class="tab" href="#weft" data-mod="weft">Weft &amp; jari</a>
     <a class="tab" href="#parties" data-mod="stock">Parties</a>
-    <a class="tab" href="#designs" data-mod="wages">Designs</a>
-    <a class="tab" href="#staff" data-mod="wages">Weavers</a>
+    <a class="tab" href="#designs" data-mod="designs">Designs</a>
+    <a class="tab" href="#staff" data-mod="weavers">Weavers</a>
     <a class="tab" href="#wages" data-mod="wages">Wages</a>
-    <a class="tab" href="#expenses" data-mod="wages">Expenses</a>
+    <a class="tab" href="#expenses" data-mod="expenses">Expenses</a>
+    <a class="tab" href="#reports">Reports</a>
     <a class="tab" href="#log">Log</a>
   </nav>
 
@@ -332,6 +336,10 @@ dialog::backdrop{background:rgba(28,18,70,.45);-webkit-backdrop-filter:blur(4px)
           <div class="chip st-dmg"><strong id="hsDamage">0</strong>Damage</div>
         </div>
         <div id="homeStockTable" class="tablewrap"></div>
+      </section>
+      <section class="panel homepanel" data-mod="weft">
+        <div class="sectionhead"><h2>Weft &amp; jari stock</h2><a class="smallbtn" href="#weft">Open weft &amp; jari →</a></div>
+        <div class="chips" id="homeWeft"></div>
       </section>
       <section class="stats">
         <div class="stat"><small>Total looms</small><strong id="statLooms">0</strong></div>
@@ -483,7 +491,7 @@ dialog::backdrop{background:rgba(28,18,70,.45);-webkit-backdrop-filter:blur(4px)
           <label><input type="radio" name="loomWidth" value="triple"><span>Triple width<small>3 sarees per 6.3 m</small></span></label>
         </div>
       </div>
-      <div class="field"><label>Runs on *</label>
+      <div class="field" data-mod="bobbins"><label>Runs on *</label>
         <div class="seg" role="radiogroup">
           <label><input type="radio" name="loomNeeds" value="warp" checked><span>Warp only<small>No bobbin needed</small></span></label>
           <label><input type="radio" name="loomNeeds" value="bobbin"><span>Warp + bobbin<small>Stops when either runs out</small></span></label>
@@ -548,7 +556,7 @@ dialog::backdrop{background:rgba(28,18,70,.45);-webkit-backdrop-filter:blur(4px)
   <section id="view-stock" hidden>
     <div class="boardhead">
       <div><h2>Stock</h2><p class="sub" id="stockSub">Sarees from all warps after checking and <b>Add to stock</b> on the Process page. Only stock is delivered to parties.</p></div>
-      <div class="headbtns"><a class="btn btn-inline ghostbtn" href="#parties" style="text-decoration:none;text-align:center">Parties &amp; rates →</a></div>
+      <div class="headbtns"><a class="btn btn-inline ghostbtn" href="#parties" style="text-decoration:none;text-align:center">Parties &amp; rates →</a><button class="btn btn-inline ghostbtn" type="button" id="stockReportBtn">📄 Stock report</button></div>
     </div>
     <div class="notice" id="stockNotice"></div>
     <div class="buckets" id="stockBuckets"></div>
@@ -558,7 +566,7 @@ dialog::backdrop{background:rgba(28,18,70,.45);-webkit-backdrop-filter:blur(4px)
   <section id="view-parties" hidden>
     <div class="boardhead">
       <div><h2>Parties</h2><p class="sub" id="partySub">The parties you deliver sarees to. Set the rate per saree for each design; a delivery can then be priced. <span id="partyCount"></span></p></div>
-      <div class="headbtns"><button class="btn btn-inline" type="button" data-open-client>+ Add party</button></div>
+      <div class="headbtns"><button class="btn btn-inline ghostbtn" type="button" id="partyReportBtn">📄 Payment report</button><button class="btn btn-inline" type="button" data-open-client>+ Add party</button></div>
     </div>
     <div class="notice" id="partyNotice"></div>
     <div class="logbar"><input id="partySearch" type="search" placeholder="Search party name or address" aria-label="Search parties"></div>
@@ -620,6 +628,51 @@ dialog::backdrop{background:rgba(28,18,70,.45);-webkit-backdrop-filter:blur(4px)
       <div class="field" id="expRepWeekBox"><label for="expRepDay">Any day in the week</label><input id="expRepDay" type="date"></div>
       <div class="field" id="expRepMonthBox"><label for="expRepMonth">Month</label><input id="expRepMonth" type="month"></div>
       <div class="dlgfoot"><button class="btn ghostbtn" type="button" data-close>Cancel</button><button class="btn" type="submit">Generate report</button></div>
+    </form>
+  </dialog>
+
+  <section id="view-weft" hidden>
+    <div class="boardhead">
+      <div><h2>Weft &amp; jari</h2><p class="sub">Weft and jari stock in grams. Designs with grams per saree are deducted on each dispatch. <span id="weftCount"></span></p></div>
+      <div class="headbtns"><button class="btn btn-inline ghostbtn" type="button" data-open-weft="out">− Take out</button><button class="btn btn-inline" type="button" data-open-weft="in">+ Weft received</button></div>
+    </div>
+    <div class="notice" id="weftListNotice"></div>
+    <div class="stats stats5" id="weftStats"></div>
+    <section class="panel homepanel"><div class="sectionhead"><h2>Weft types</h2><span>Used in designs and stock entries</span></div>
+      <div id="weftTypeList"></div>
+      <form id="weftTypeForm" class="colorpair"><input id="weftTypeName" maxlength="40" placeholder="New weft type, e.g. Meena 3" aria-label="New weft type"><button class="smallbtn" type="submit">+ Add type</button></form></section>
+    <section class="panel homepanel" data-mod="designs"><div class="sectionhead"><h2>By design</h2><span>Set grams per saree on the Designs page</span></div><div id="weftByDesign" class="tablewrap"></div></section>
+    <section class="panel homepanel"><div class="sectionhead"><h2>By weft type</h2><span>Received, used and balance</span></div><div id="weftByPart" class="tablewrap"></div></section>
+    <div class="logbar">
+      <select id="weftDesignFilter" data-mod="designs" aria-label="Design"></select>
+      <select id="weftKindFilter" aria-label="Entry type"><option value="">Received and taken out</option><option value="in">Received</option><option value="out">Taken out</option></select>
+      <input id="weftSearch" type="search" placeholder="Search colour, supplier, bill no., note" aria-label="Search weft">
+    </div>
+    <section class="panel homepanel"><div id="weftTable" class="tablewrap"></div></section>
+  </section>
+
+  <dialog id="weftDialog" aria-labelledby="weftDialogTitle">
+    <div class="dlghead"><h2 id="weftDialogTitle">Weft received</h2><p id="weftDialogSub">Add weft yarn to stock, in grams.</p></div>
+    <form id="weftForm" class="dlgbody">
+      <div class="two">
+        <div class="field"><label for="weftKind">Entry *</label><select id="weftKind"><option value="in">Received (into stock)</option><option value="out">Taken out (wastage, returned, other use)</option></select></div>
+        <div class="field"><label for="weftGramsIn">Weight (grams) *</label><input id="weftGramsIn" required type="number" min="0.1" step="any" inputmode="decimal" placeholder="e.g. 5000"></div>
+      </div>
+      <div class="two">
+        <div class="field"><label for="weftPart">Weft type (optional)</label><select id="weftPart"></select></div>
+        <div class="field" data-mod="designs"><label for="weftDesign">Design (optional)</label><select id="weftDesign"></select></div>
+      </div>
+      <div class="two">
+        <div class="field"><label for="weftDate">Date *</label><input id="weftDate" required type="date"></div>
+      </div>
+      <div class="two">
+        <div class="field"><label for="weftColour">Colour / count (optional)</label><input id="weftColour" maxlength="60"></div>
+        <div class="field"><label for="weftVendor">Supplier (optional)</label><input id="weftVendor" maxlength="120"></div>
+      </div>
+      <div class="field"><label for="weftBill">Bill / receipt no. (optional)</label><input id="weftBill" maxlength="60"></div>
+      <div class="field"><label for="weftNote">Notes (optional)</label><textarea id="weftNote" rows="2" maxlength="500"></textarea></div>
+      <div class="notice" id="weftNotice"></div>
+      <div class="dlgfoot"><button class="btn ghostbtn" type="button" data-close>Cancel</button><button class="btn" type="submit" id="weftSubmit">Add</button></div>
     </form>
   </dialog>
 
@@ -735,12 +788,16 @@ dialog::backdrop{background:rgba(28,18,70,.45);-webkit-backdrop-filter:blur(4px)
     <form id="designForm" class="dlgbody">
       <div class="two">
         <div class="field"><label for="designNo">Design number *</label><input id="designNo" required placeholder="e.g. D-101"></div>
-        <div class="field"><label for="designRate">Wage per saree (₹) *</label><input id="designRate" required type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="e.g. 250"></div>
+        <div class="field" data-mod="wages"><label for="designRate">Wage per saree (₹) *</label><input id="designRate" required type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="e.g. 250"></div>
       </div>
       <div class="two">
         <div class="field"><label for="designPicks">Number of picks (optional)</label><input id="designPicks" type="number" min="1" step="1" inputmode="numeric" placeholder="e.g. 2400"></div>
         <div class="field"><label for="designPickCost">Cost per pick (₹, optional)</label><input id="designPickCost" type="number" min="0.0001" step="any" inputmode="decimal" placeholder="e.g. 0.15"></div>
       </div>
+      <div class="field" data-mod="weft"><label for="designWeftKind">Weft per saree (optional) — add one by one</label>
+        <div class="colorpair"><select id="designWeftKind" aria-label="Weft type"></select><input id="designWeftGrams" type="number" min="0.1" step="any" inputmode="decimal" placeholder="grams per saree" aria-label="Grams per saree"><button class="smallbtn" type="button" id="designWeftAdd">+ Add</button></div>
+        <div class="weftlist" id="designWeftList"></div>
+        <div class="hint">Main weft, Meena 1, Meena 2 and Jari, in grams for one saree. Each dispatch of this design uses these (Weft page).</div></div>
       <div class="field"><label for="designTiming">Timing — hours per saree (optional)</label><input id="designTiming" type="number" min="0.01" step="any" inputmode="decimal" placeholder="e.g. 6.5"></div>
       <div class="field"><label for="designName">Design name (optional)</label><input id="designName" placeholder="e.g. Mango butta"></div>
       <div class="field"><label for="designFile">Design image (optional)</label><input id="designFile" type="file" accept="image/*">
@@ -751,11 +808,11 @@ dialog::backdrop{background:rgba(28,18,70,.45);-webkit-backdrop-filter:blur(4px)
   </dialog>
 
   <dialog id="setupDialog" aria-labelledby="setupDialogTitle">
-    <div class="dlghead"><h2 id="setupDialogTitle">Designs &amp; weaver</h2><p>Wages for this loom's dispatches use this design's rate and go to this weaver.</p></div>
+    <div class="dlghead"><h2 id="setupDialogTitle">Designs &amp; weaver</h2><p data-mod="wages">Wages for this loom's dispatches use this design's rate and go to this weaver.</p></div>
     <form id="setupForm" class="dlgbody">
-      <div class="field"><label>Designs on this loom</label><div class="checklist" id="setupDesigns"></div><div class="hint">Tick every design this loom can weave. <button class="smallbtn" type="button" data-open-design>+ New design</button></div></div>
-      <div class="field"><label for="setupDesign">Weaving now</label><select id="setupDesign"></select><div class="hint">Wages use this design. When you dispatch, you can pick another of the loom's designs.</div></div>
-      <div class="field"><label for="setupStaff">Weaver running this loom</label><div class="colorpair"><select id="setupStaff"></select><button class="smallbtn" type="button" data-open-staff>+ New</button></div></div>
+      <div class="field" data-mod="designs"><label>Designs on this loom</label><div class="checklist" id="setupDesigns"></div><div class="hint">Tick every design this loom can weave. <button class="smallbtn" type="button" data-open-design>+ New design</button></div></div>
+      <div class="field" data-mod="designs"><label for="setupDesign">Weaving now</label><select id="setupDesign"></select><div class="hint">Dispatches are recorded against this design. When you dispatch, you can pick another of the loom's designs.</div></div>
+      <div class="field" data-mod="weavers"><label for="setupStaff">Weaver running this loom</label><div class="colorpair"><select id="setupStaff"></select><button class="smallbtn" type="button" data-open-staff>+ New</button></div></div>
       <p class="hint" id="setupHint"></p>
       <div class="notice" id="setupNotice"></div>
       <div class="dlgfoot"><button class="btn ghostbtn" type="button" data-close>Cancel</button><button class="btn" type="submit">Save</button></div>
@@ -767,12 +824,28 @@ dialog::backdrop{background:rgba(28,18,70,.45);-webkit-backdrop-filter:blur(4px)
     <div class="dlgbody"><img id="imgDialogImg" class="dimgbig" alt=""><div class="dlgfoot"><button class="btn ghostbtn" type="button" data-close>Close</button></div></div>
   </dialog>
 
+  <section id="view-reports" hidden>
+    <div class="boardhead"><div><h2>Reports</h2><p class="sub">Every report opens as a page you can print, save as PDF or download for Excel.</p></div></div>
+    <section class="panel homepanel"><div class="sectionhead"><h2>Stock report</h2></div>
+      <p class="hint">Saree stock, what each party holds, warps, weft &amp; jari and every saree movement.</p>
+      <div class="reportrow"><button class="btn btn-inline" type="button" data-report="stock">Open stock report</button></div></section>
+    <section class="panel homepanel"><div class="sectionhead"><h2>Party payment report</h2></div>
+      <p class="hint">Billed, returned, paid and balance for each party, with a statement of every entry.</p>
+      <div class="reportrow"><button class="btn btn-inline" type="button" data-report="party">Open payment report</button></div></section>
+    <section class="panel homepanel" data-mod="wages"><div class="sectionhead"><h2>Wage sheet</h2></div>
+      <p class="hint">The open (not yet settled) wages, or any past settlement.</p>
+      <div class="reportrow"><select id="reportWage" aria-label="Wage period"></select><button class="btn btn-inline" type="button" data-report="wage">Open wage sheet</button></div></section>
+    <section class="panel homepanel" data-mod="expenses"><div class="sectionhead"><h2>Expense report</h2></div>
+      <p class="hint">Weekly or monthly, for all expenses, one loom or factory costs only.</p>
+      <div class="reportrow"><button class="btn btn-inline" type="button" data-report="expense">Choose period…</button></div></section>
+  </section>
+
   <section id="view-log" hidden>
     <div class="boardhead">
       <div><h2>Log</h2><p class="sub">Every activity in this factory, newest first. <span id="logCount"></span></p></div>
     </div>
     <div class="logbar">
-      <select id="logType" aria-label="Activity type"><option value="">All activity</option><option value="warp">Warps</option><option value="bobbin">Bobbins</option><option value="loom">Looms</option><option value="dispatch">Dispatches (from looms)</option><option value="delivery">Deliveries (to parties)</option><option value="process">Process</option><option value="stock">Stock</option><option value="party">Parties</option><option value="wages">Wages, weavers &amp; designs</option><option value="expense">Expenses</option></select>
+      <select id="logType" aria-label="Activity type"><option value="">All activity</option><option value="warp">Warps</option><option value="bobbin">Bobbins</option><option value="loom">Looms</option><option value="dispatch">Dispatches (from looms)</option><option value="delivery">Deliveries (to parties)</option><option value="process">Process</option><option value="stock">Stock</option><option value="party">Parties</option><option value="wages">Wages, weavers &amp; designs</option><option value="weft">Weft &amp; jari</option><option value="expense">Expenses</option></select>
       <input id="logSearch" type="search" placeholder="Search (warp, loom, party, LR…)" aria-label="Search the log">
     </div>
     <section class="panel"><div id="logTable" class="tablewrap"></div><div class="logmore" id="logMore"></div></section>
@@ -909,10 +982,15 @@ dialog::backdrop{background:rgba(28,18,70,.45);-webkit-backdrop-filter:blur(4px)
         <div class="field"><label for="facPhone">Owner phone</label><input id="facPhone" type="tel" inputmode="tel"></div>
         <div class="field"><label for="facEmail">Owner email</label><input id="facEmail" type="email"></div>
       </div>
-      <div class="field"><label>Use this factory for *</label>
-        <div class="seg" role="radiogroup">
-          <label><input type="radio" name="facModules" value="both" checked><span>Stock + Wages<small>Stock, parties, designs, weavers, wages</small></span></label>
-          <label><input type="radio" name="facModules" value="stock"><span>Stock only<small>Process, stock, parties</small></span></label>
+      <div class="field"><label>What this factory manages</label>
+        <div class="hint">Looms, warps, production, stock and parties are always included.</div>
+        <div class="facmods">
+          <label class="check"><input type="checkbox" id="facBobbins" checked> Bobbins <span class="hint">(extra warp for the border)</span></label>
+          <label class="check"><input type="checkbox" id="facWeft" checked> Weft &amp; jari <span class="hint">(stock in grams)</span></label>
+          <label class="check"><input type="checkbox" id="facDesigns" checked> Designs <span class="hint">(design list and loom designs)</span></label>
+          <label class="check"><input type="checkbox" id="facWeavers" checked> Weavers <span class="hint">(who runs each loom)</span></label>
+          <label class="check"><input type="checkbox" id="facWages" checked> Wages <span class="hint">(needs Designs and Weavers)</span></label>
+          <label class="check"><input type="checkbox" id="facExpenses" checked> Expenses <span class="hint">(loom and factory costs)</span></label>
         </div>
         <label class="check" id="facProcessBox" style="margin-top:8px"><input type="checkbox" id="facProcess"> Include Process section <span class="hint">(godown, process and folding steps before stock)</span></label>
         <div class="hint">Warps, looms and dispatch are always on. Turning a part off hides it; its data is kept.</div>
@@ -977,7 +1055,7 @@ dialog::backdrop{background:rgba(28,18,70,.45);-webkit-backdrop-filter:blur(4px)
 </div>
 <script>
 const $ = id => document.getElementById(id);
-let db = { warps: [], bobbins: [], looms: [], deliveries: [], staff: [], designs: [], wagePayouts: [], wageDeductions: [], expenses: [] };
+let db = { warps: [], bobbins: [], looms: [], deliveries: [], staff: [], designs: [], wagePayouts: [], wageDeductions: [], expenses: [], weftStock: [] };
 const fmt = n => Number(n || 0).toLocaleString("en-IN",{maximumFractionDigits:2});
 const plural = (n, word) => `${fmt(n)} ${word}${n===1?"":"s"}`;
 const widthLabel = w => w === "triple" ? "Triple width" : "Single width";
@@ -1027,7 +1105,7 @@ const warpLow=w=>!warpSpent(w)&&w.originalMeters>0&&w.remainingMeters/w.original
 // A warp or bobbin with fewer sarees than this left is flagged LOW and listed in the alert banner.
 const LOW_SAREES=5;
 const lowSarees=x=>!warpSpent(x)&&x.status!=="Discarded"&&warpSarees(x).leftSarees<LOW_SAREES;
-const bobbinOf=l=>(db.bobbins||[]).find(b=>b.id===l.bobbinId)||null;
+const bobbinOf=l=>mods().bobbins&&(db.bobbins||[]).find(b=>b.id===l.bobbinId)||null;
 // Warps and bobbins running on looms that are low, for the banner, dashboard and share text.
 function lowItems() {
   const out=[];
@@ -1130,7 +1208,7 @@ function renderProduction() {
 function loomState(l) {
   if(l.stoppedAt) return {running:false,manual:true,reason:l.stopReason||"Stopped by hand"};
   if(!l.warpId) return {running:false,reason:l.warpEnded?`Warp ${l.warpEnded.name} finished`:"No warp"};
-  if(l.needsBobbin&&!l.bobbinId) return {running:false,reason:l.bobbinEnded?`Bobbin ${l.bobbinEnded.name} finished`:"No bobbin"};
+  if(needsBob(l)&&!l.bobbinId) return {running:false,reason:l.bobbinEnded?`Bobbin ${l.bobbinEnded.name} finished`:"No bobbin"};
   return {running:true,reason:""};
 }
 const loomRunning=l=>loomState(l).running;
@@ -1150,12 +1228,12 @@ function loomCard(l, sareesByLoom) {
   const stopNote=st.running?"":`<div class="wstate">Stopped${st.manual?` since ${fmtDate(l.stoppedAt)}`:""}<small>${esc(st.reason)}</small></div>`;
   const action=st.manual?`<button class="actbtn" data-resume>Resume loom →</button>`
     :!w?`<button class="actbtn" data-assign="${esc(l.id)}">Assign warp →</button>`
-    :l.needsBobbin&&!b?`<button class="actbtn" data-bobbin-add>Put bobbin on →</button>`
+    :needsBob(l)&&!b?`<button class="actbtn" data-bobbin-add>Put bobbin on →</button>`
     :`<button class="actbtn" data-deliver="${esc(l.id)}">Dispatch →</button>`;
   const cls=`wcard lcard${st.running?"":" stopped"}${flash}`;
   if(!w) return `<div class="${cls}" data-loom="${esc(l.id)}">${head}${total}${stopNote}
     ${loomBobbin(l)}
-    ${mods().wages?loomSetup(l):""}
+    ${setupOn()?loomSetup(l):""}
     <div class="cardact">${action}</div></div>`;
   const q=warpSarees(w);
   return `<div class="${cls}" data-loom="${esc(l.id)}">${head}${total}${stopNote}
@@ -1166,13 +1244,13 @@ function loomCard(l, sareesByLoom) {
     </div>
     <div class="lbar">${bar(w.remainingMeters,w.originalMeters,lowSarees(w))}<span>${w.originalMeters>0?Math.round(Math.max(0,Math.min(1,w.remainingMeters/w.originalMeters))*100):0}% left</span></div>
     ${loomBobbin(l)}
-    ${mods().wages?loomSetup(l):""}
+    ${setupOn()?loomSetup(l):""}
     <div class="cardact">${action}</div></div>`;
 }
 // Optional bobbin on a loom card: its balance, or a button to put one on.
 function loomBobbin(l) {
   const b=bobbinOf(l);
-  if(!l.needsBobbin) return "";
+  if(!needsBob(l)) return "";
   if(!b) return l.stoppedAt||l.warpId?"":`<div class="lbobnone"><button class="smallbtn" type="button" data-bobbin-add>+ Bobbin</button></div>`;
   const q=warpSarees(b), low=lowSarees(b);
   return `<div class="lbob${low?" low":""}"><div class="lbobhead"><span>🧵 Bobbin <b>${esc(b.name)}</b> <small>${esc(b.color)}</small>${low?'<span class="lowtag">LOW</span>':""}</span><button class="smallbtn" type="button" data-bobbin-off>Take off</button></div>
@@ -1183,11 +1261,13 @@ const loomDesignIds=l=>l.designIds&&l.designIds.length?l.designIds:l.designId?[l
 function loomSetup(l) {
   const ds=loomDesignIds(l).map(designById).filter(Boolean), cur=designById(l.designId), s=staffById(l.staffId);
   const weaver=`<div class="lweaver${s?"":" unset"}">${staffPhoto(s,"sphoto sm")}<div><small>Weaver</small><b>${s?esc(s.name):"No weaver set"}</b>${s&&s.phone?`<span>📞 ${esc(s.phone)}</span>`:""}</div></div>`;
-  const rows=ds.length?ds.map(d=>`<div class="ldesign${d.id===cur?.id?" now":""}">${designThumb(d)}<div><b>${esc(d.number)}</b>${d.name?` · ${esc(d.name)}`:""}<small>${money(d.rate)} per saree</small>${d.id===cur?.id&&ds.length>1?'<em>Weaving now</em>':""}</div></div>`).join("")
+  const rows=ds.length?ds.map(d=>`<div class="ldesign${d.id===cur?.id?" now":""}">${designThumb(d)}<div><b>${esc(d.number)}</b>${d.name?` · ${esc(d.name)}`:""}${mods().wages?`<small>${money(d.rate)} per saree</small>`:""}${d.id===cur?.id&&ds.length>1?'<em>Weaving now</em>':""}</div></div>`).join("")
     :'<div class="ldesign none">No design set</div>';
-  return `<div class="lsetup2${(wageBasis()==="shift"?s:s&&ds.length)?"":" unset"}">${weaver}
-    <div class="ldhead"><span>${ds.length>1?`Designs (${ds.length})`:"Design"}</span><button type="button" class="smallbtn" data-setup="${esc(l.id)}" title="Change designs and weaver">✎ Edit</button></div>
-    <div class="ldesigns">${rows}</div>${(wageBasis()==="shift"?s:s&&ds.length)?"":`<div class="lwarn">${wageBasis()==="shift"?"No weaver set.":"No wages are recorded until a design and weaver are set."}</div>`}</div>`;
+  const m=mods(), ready=!m.wages||(wageBasis()==="shift"?s:s&&ds.length);
+  const edit=`<button type="button" class="smallbtn" data-setup="${esc(l.id)}" title="Change designs and weaver">✎ Edit</button>`;
+  return `<div class="lsetup2${ready?"":" unset"}">${m.weavers?weaver:""}
+    ${m.designs?`<div class="ldhead"><span>${ds.length>1?`Designs (${ds.length})`:"Design"}</span>${edit}</div>
+    <div class="ldesigns">${rows}</div>`:`<div class="ldhead"><span></span>${edit}</div>`}${ready?"":`<div class="lwarn">${wageBasis()==="shift"?"No weaver set.":"No wages are recorded until a design and weaver are set."}</div>`}</div>`;
 }
 // Manual tile order (set by dragging) wins; tiles never arranged (order unset) keep their
 // default order and sit above arranged ones, so new tiles show up first.
@@ -1218,6 +1298,14 @@ function warpCell(w) {
   return `<div class="warpcell">${swatch(w).replace('class="saree','class="saree mini')}<div><strong>${esc(w.name)}</strong><small>${esc(w.bodyColor)} / ${esc(w.borderColor)}</small></div></div>`;
 }
 const deliveredFromWarp=id=>db.deliveries.filter(d=>d.warpId===id).reduce((s,d)=>s+d.sarees,0);
+// Weft and jari in hand on Home, one chip per type (every listed type, plus others that still have a balance).
+function renderHomeWeft() {
+  const parts=weftTotals().parts, byKind=new Map(parts.map(p=>[p.kind,p]));
+  const list=[...weftTypes().map(t=>({name:t.name,balance:byKind.get(t.id)?.balance||0})),
+    ...parts.filter(p=>p.balance&&!weftTypes().some(t=>t.id===p.kind)).map(p=>({name:p.kind?weftName(p.kind,p.name):"Not specified",balance:p.balance}))];
+  const chip=(name,g)=>`<div class="chip"><strong${g<0?' style="color:#b91c1c"':""}>${gms(g)}</strong>${esc(name)}</div>`;
+  $("homeWeft").innerHTML=list.length?list.map(x=>chip(x.name,x.balance)).join("")+chip("Total",list.reduce((t,x)=>t+x.balance,0)):'<div class="empty">No weft types yet. <a href="#weft">Add them on the Weft &amp; jari page</a>.</div>';
+}
 function renderHome() {
   $("homeAsOf").textContent=`${currentFactory()?.name||""} · As of ${new Date().toLocaleString("en-IN",{day:"numeric",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"})}`;
   $("homeLoomCount").textContent=plural(db.looms.length,"loom");
@@ -1373,13 +1461,19 @@ $("waDashboard").addEventListener("click",e=>{
 async function refresh() {
   if(!currentFactoryId||!session.user) return;
   db=await api("/api/data");
-  renderStats();renderWarpOptions();renderHome();renderProduction();renderLooms();renderLoomList();if($("manageLoomsDialog").open) renderManageLooms();renderWarps();renderProcess();renderStock();renderParties();renderDesigns();renderStaff();renderWages();renderExpenses();renderLog();applyModules();renderLowAlert();updatePreview();loadDesignImages();
+  renderStats();renderWarpOptions();renderHome();renderProduction();renderLooms();renderLoomList();if($("manageLoomsDialog").open) renderManageLooms();renderWarps();renderProcess();renderStock();renderParties();renderDesigns();renderStaff();renderWages();renderReports();renderExpenses();renderWeft();renderHomeWeft();renderLog();applyModules();renderLowAlert();updatePreview();loadDesignImages();
   if(flashIds.size) setTimeout(()=>flashIds=new Set(),1600);
 }
-const views=["home","loomlist","warps","bobbins","looms","process","stock","parties","designs","staff","wages","expenses","log","settings"];
+const views=["home","loomlist","warps","bobbins","looms","process","stock","parties","designs","staff","wages","expenses","weft","reports","log","settings"];
 // Parts of the app a factory can turn off in Settings (factory.modules, missing = on).
-const VIEW_MODULE={process:"stock",stock:"stock",parties:"stock",designs:"wages",staff:"wages",wages:"wages",expenses:"wages"};
-const mods=()=>{ const m=currentFactory()?.modules; return {stock:m?.stock!==false,wages:m?.wages!==false,process:m?.process===true}; };
+const VIEW_MODULE={process:"stock",stock:"stock",parties:"stock",designs:"designs",staff:"weavers",wages:"wages",expenses:"expenses",weft:"weft",bobbins:"bobbins"};
+// Mirrors server modulesOf(); pass a factory to read another one's switches.
+const mods=(f=currentFactory())=>{ const m=f?.modules||{}, wages=m.wages!==false; return {stock:m.stock!==false,wages,process:m.process===true,
+  designs:wages||m.designs===true,weavers:wages||m.weavers===true,expenses:m.expenses===undefined?wages:m.expenses!==false,bobbins:m.bobbins!==false,weft:m.weft!==false}; };
+const setupOn=()=>mods().designs||mods().weavers;
+const needsBob=l=>mods().bobbins&&!!l.needsBobbin;
+// A design's wage rate, shown only where Wages is ticked.
+const rateText=(d,before=" · ",after="/saree")=>mods().wages?`${before}${money(d.rate)}${after}`:"";
 function applyModules() {
   const m=mods();
   const direct=directStock();
@@ -1517,7 +1611,7 @@ async function moveWarp(w, to, K=BOARDS.warp) {
   try{
     await api(`${K.api}/${encodeURIComponent(w.id)}/move`,{method:"POST",body:JSON.stringify(body)});
     notice(K.notice,msg,true); flashIds=new Set([w.id]); await refresh();
-    if(to==="running"&&K.kind==="warp"&&mods().wages) openSetup(body.loomId,true);
+    if(to==="running"&&K.kind==="warp"&&setupOn()) openSetup(body.loomId,true);
   }catch(err){notice(K.notice,err.message)}
 }
 // Pointer-based drag (HTML5 drag-and-drop does not work on touch screens).
@@ -1740,17 +1834,17 @@ async function removeLoom(lm, noticeId) {
 // Looms page: every loom with its state (running / stopped and why), what it runs on, and actions.
 function renderLoomList() {
   const list=byOrder(db.looms.slice().sort((a,b)=>loomRank(a)-loomRank(b)));
-  const running=list.filter(loomRunning).length, wages=mods().wages;
+  const running=list.filter(loomRunning).length, wages=setupOn();
   $("lmTotal").textContent=list.length; $("lmRunning").textContent=running; $("lmStopped").textContent=list.length-running;
   const itemCell=(x,low)=>x?`<strong>${esc(x.name)}</strong>${low?'<span class="lowtag">LOW</span>':""}<br><span style="color:var(--muted)">${fmt(x.remainingMeters)} m · ${plural(warpSarees(x).leftSarees,"saree")}</span>`:'<span style="color:var(--muted)">—</span>';
   // One section per width (like Production); a section only appears when the factory has looms of that width.
-  const table=rows=>`<div class="panel tablewrap"><table><thead><tr><th>Loom</th><th>Runs on</th><th>State</th><th>Warp</th><th>Bobbin</th>${wages?"<th>Designs / weaver</th>":""}</tr></thead><tbody>${rows.map(l=>{
+  const table=rows=>`<div class="panel tablewrap"><table><thead><tr><th>Loom</th><th>Runs on</th><th>State</th><th>Warp</th>${mods().bobbins?"<th>Bobbin</th>":""}${wages?"<th>Designs / weaver</th>":""}</tr></thead><tbody>${rows.map(l=>{
     const st=loomState(l), w=db.warps.find(x=>x.id===l.warpId), b=bobbinOf(l), d=designById(l.designId), sf=staffById(l.staffId);
     return `<tr data-id="${esc(l.id)}"${flashIds.has(l.id)?' class="flashrow"':""}><td><strong>${esc(l.name)}</strong></td>
-      <td>${l.needsBobbin?"Warp + bobbin":"Warp only"}</td>
+      <td>${needsBob(l)?"Warp + bobbin":"Warp only"}</td>
       <td class="why">${loomPill(l)}${st.running?"":`<br><span style="color:var(--muted)">${esc(st.reason)}${st.manual?` · since ${fmtDate(l.stoppedAt)}`:""}</span>`}</td>
-      <td>${itemCell(w,w&&lowSarees(w))}</td><td>${l.needsBobbin?itemCell(b,b&&lowSarees(b)):'<span style="color:var(--muted)">Not used</span>'}</td>
-      ${wages?`<td>${d?`<strong>${esc(d.number)}</strong> · ${money(d.rate)}${loomDesignIds(l).length>1?` <span style="color:var(--muted)">(+${loomDesignIds(l).length-1} more)</span>`:""}`:'<span style="color:var(--muted)">No design</span>'}<br><span style="color:var(--muted)">👤 ${sf?esc(sf.name):"No weaver"}</span></td>`:""}</tr>`;
+      <td>${itemCell(w,w&&lowSarees(w))}</td>${mods().bobbins?`<td>${l.needsBobbin?itemCell(b,b&&lowSarees(b)):'<span style="color:var(--muted)">Not used</span>'}</td>`:""}
+      ${wages?`<td>${d?`<strong>${esc(d.number)}</strong>${rateText(d," · ","")}${loomDesignIds(l).length>1?` <span style="color:var(--muted)">(+${loomDesignIds(l).length-1} more)</span>`:""}`:'<span style="color:var(--muted)">No design</span>'}<br><span style="color:var(--muted)">👤 ${sf?esc(sf.name):"No weaver"}</span></td>`:""}</tr>`;
   }).join("")}</tbody></table></div>`;
   $("loomTable").innerHTML=list.length?["single","triple"].map(g=>{
     const rows=list.filter(l=>l.widthType===g); if(!rows.length) return "";
@@ -1760,10 +1854,10 @@ function renderLoomList() {
 }
 // Manage looms (from the Looms page): every loom with its edit actions. Re-rendered after each change.
 function renderManageLooms() {
-  const list=byOrder(db.looms.slice().sort((a,b)=>loomRank(a)-loomRank(b))), wages=mods().wages;
+  const list=byOrder(db.looms.slice().sort((a,b)=>loomRank(a)-loomRank(b))), wages=setupOn();
   $("manageLoomsList").innerHTML=list.length?list.map(l=>{
     const st=loomState(l);
-    return `<div class="mlrow" data-id="${esc(l.id)}"><div><strong>${esc(l.name)}</strong> ${loomPill(l)}<div class="meta">${widthLabel(l.widthType)} · ${l.needsBobbin?"warp + bobbin":"warp only"}${st.running?"":` · ${esc(st.reason)}`}</div></div>
+    return `<div class="mlrow" data-id="${esc(l.id)}"><div><strong>${esc(l.name)}</strong> ${loomPill(l)}<div class="meta">${widthLabel(l.widthType)} · ${needsBob(l)?"warp + bobbin":"warp only"}${st.running?"":` · ${esc(st.reason)}`}</div></div>
       <div class="rowacts"><button class="smallbtn" type="button" data-lm="edit">Edit</button>${st.manual?`<button class="smallbtn" type="button" data-lm="resume">Resume</button>`:`<button class="smallbtn" type="button" data-lm="stop">Stop</button>`}${wages?`<button class="smallbtn" type="button" data-lm="setup">Designs &amp; weaver</button>`:""}${!st.running&&isAdmin()?`<button class="smallbtn danger" type="button" data-lm="remove" title="Remove">${TRASH_ICON}</button>`:""}</div></div>`;
   }).join(""):'<div class="empty">No looms yet.</div>';
 }
@@ -1842,7 +1936,7 @@ $("view-looms").addEventListener("click",async e=>{
     await api(`/api/warps/${encodeURIComponent(warpId)}/move`,{method:"POST",body:JSON.stringify({to:"running",loomId:l.id,date:todayISO()})});
     flashIds=new Set([warpId,l.id]); toast(`${db.warps.find(w=>w.id===warpId).name} is now running on ${l.name}.`); await refresh();
     // New warp, usually a new design: confirm the design and weaver so dispatches earn the right wage.
-    if(mods().wages) openSetup(l.id,true);
+    if(setupOn()) openSetup(l.id,true);
   }catch(err){notice("loomListNotice",err.message)}
 });
 // Top-right ✎ on a loom card: correct the woven / left sarees of its warp (woven + left stays the warp's total).
@@ -1900,9 +1994,9 @@ function openDelivery(loomId) {
 document.querySelectorAll("[data-open-delivery]").forEach(b=>b.addEventListener("click",()=>openDelivery()));
 // Looms with several designs ask which one the sarees were woven on (default: the one weaving now).
 function fillDeliveryDesigns() {
-  const loom=db.looms.find(l=>l.id===$("deliveryLoom").value), ds=mods().wages&&loom?loomDesignIds(loom).map(designById).filter(Boolean):[];
+  const loom=db.looms.find(l=>l.id===$("deliveryLoom").value), ds=mods().designs&&loom?loomDesignIds(loom).map(designById).filter(Boolean):[];
   $("deliveryDesignField").hidden=ds.length<2;
-  $("deliveryDesign").innerHTML=ds.map(d=>`<option value="${esc(d.id)}">${esc(d.number)}${d.name?` · ${esc(d.name)}`:""} · ${money(d.rate)}/saree</option>`).join("");
+  $("deliveryDesign").innerHTML=ds.map(d=>`<option value="${esc(d.id)}">${esc(d.number)}${d.name?` · ${esc(d.name)}`:""}${rateText(d)}</option>`).join("");
   if(ds.length>1) $("deliveryDesign").value=loom.designId;
 }
 function updatePreview(){
@@ -1921,8 +2015,8 @@ function updatePreview(){
   const d=designById($("deliveryDesignField").hidden?loom.designId:$("deliveryDesign").value), st=staffById(loom.staffId);
   if(mods().wages&&wageBasis()==="shift") return show(`Uses ${fmt(used)} m of ${w.name}. Left after: ${fmt(Math.max(0,left))} m (${plural(Math.floor((left+1e-9)/SAREE_M)*perLength,"saree")})${left<SAREE_M-1e-9?` · under ${SAREE_M} m, so the warp will be completed and the loom freed`:""}.${bobText} Wages are paid per shift, so no per-saree wage is recorded.`,true);
   if(!mods().wages) return show(`Uses ${fmt(used)} m of ${w.name}. Left after: ${fmt(Math.max(0,left))} m (${plural(Math.floor((left+1e-9)/SAREE_M)*perLength,"saree")})${left<SAREE_M-1e-9?` · under ${SAREE_M} m, so the warp will be completed and the loom freed`:""}.${bobText}`,true);
-  const wage=d&&st?` Wage: ${fmt(q)} × ${money(d.rate)} = ${money(Math.round(q*d.rate*100)/100)} to ${st.name} (${d.number}).`:` No wage is recorded: set the ${d?"weaver":st?"design":"design and weaver"} on ${loom.name} first.`;
-  show(`Uses ${fmt(used)} m of ${w.name}. Left after: ${fmt(Math.max(0,left))} m (${plural(Math.floor((left+1e-9)/SAREE_M)*perLength,"saree")})${left<SAREE_M-1e-9?` · under ${SAREE_M} m, so the warp will be completed and the loom freed`:""}.${bobText}${wage}`,!!(d&&st));
+  const wage=d&&st&&d.rate>0?` Wage: ${fmt(q)} × ${money(d.rate)} = ${money(Math.round(q*d.rate*100)/100)} to ${st.name} (${d.number}).`:d&&st?` No wage is recorded: design ${d.number} has no wage rate yet.`:` No wage is recorded: set the ${d?"weaver":st?"design":"design and weaver"} on ${loom.name} first.`;
+  show(`Uses ${fmt(used)} m of ${w.name}. Left after: ${fmt(Math.max(0,left))} m (${plural(Math.floor((left+1e-9)/SAREE_M)*perLength,"saree")})${left<SAREE_M-1e-9?` · under ${SAREE_M} m, so the warp will be completed and the loom freed`:""}.${bobText}${wage}`,!!(d&&st&&d.rate>0));
 }
 $("deliveryLoom").addEventListener("change",()=>{ fillDeliveryDesigns(); updatePreview(); });
 $("deliveryDesign").addEventListener("change",updatePreview);
@@ -2163,8 +2257,8 @@ $("stockBuckets").addEventListener("click",e=>{
 });
 // A delivery to a party can pick a design, priced with that party's rate (Wages module = designs exist).
 function fillActDesigns() {
-  const pricing=actKey==="dispatch"||actKey==="back", p=actParty(), rated=pricing&&p&&mods().wages?(db.designs||[]).filter(d=>(p.rates||{})[d.id]>0):[];
-  $("actDesignField").hidden=!(pricing&&mods().wages&&p&&(db.designs||[]).length);
+  const pricing=actKey==="dispatch"||actKey==="back", p=actParty(), rated=pricing&&p&&mods().designs?(db.designs||[]).filter(d=>(p.rates||{})[d.id]>0):[];
+  $("actDesignField").hidden=!(pricing&&mods().designs&&p&&(db.designs||[]).length);
   $("actDesignField").querySelector("label").textContent=actKey==="back"?"Design (optional, credited at the party's rate)":"Design (optional)";
   $("actDesign").innerHTML='<option value="">— No design (no rate) —</option>'+rated.map(d=>`<option value="${esc(d.id)}">${esc(d.number)}${d.name?` · ${esc(d.name)}`:""} · ${money(p.rates[d.id])} per saree</option>`).join("");
   if(!rated.length&&!$("actDesignField").hidden) $("actDesign").options[0].textContent="— No rates set for this party (edit it on the Parties page) —";
@@ -2333,11 +2427,12 @@ function renderDesigns() {
     return `<div class="dcard${flashIds.has(d.id)?" flash":""}" data-design="${esc(d.id)}">
       <div class="dimg">${d.hasImage?imgTag("design",d,`alt="Design ${esc(d.number)}"`):'<span aria-hidden="true">🎨</span>'}</div>
       <div class="dbody"><h4>${esc(d.number)}</h4>${d.name?`<div class="meta">${esc(d.name)}</div>`:""}
-        <div class="drate">${money(d.rate)} <small>per saree</small></div>
+        ${mods().wages?`<div class="drate">${money(d.rate)} <small>per saree</small></div>`:""}
         ${d.picks||d.timing||d.pickCost?`<div class="meta">${[d.picks&&`${fmt(d.picks)} picks`,d.timing&&`${fmt(d.timing)} h per saree`,d.pickCost&&`₹${fmt(d.pickCost)} per pick`].filter(Boolean).join(" · ")}</div>`:""}
+        ${mods().weft&&weftPartsOf(d).length?`<div class="meta">Weft per saree: <b>${esc(weftSummary(d))}</b></div>`:""}
         ${d.picks&&d.pickCost?`<div class="meta">Pick cost per saree: <b>${money(d.picks*d.pickCost)}</b></div>`:""}
         <div class="meta">${looms.length?`Running on ${esc(looms.map(l=>l.name).join(", "))}`:"Not on a loom"}</div>
-        <div class="rowacts"><button class="smallbtn" type="button" data-edit-design>Edit wage / image</button>${isAdmin()?`<button class="smallbtn danger" type="button" data-del-design title="Remove">${TRASH_ICON}</button>`:""}</div></div></div>`;
+        <div class="rowacts"><button class="smallbtn" type="button" data-edit-design>${mods().wages?"Edit wage / image":"Edit design"}</button>${isAdmin()?`<button class="smallbtn danger" type="button" data-del-design title="Remove">${TRASH_ICON}</button>`:""}</div></div></div>`;
   }).join(""):`<div class="colempty">${all.length?"No design matches.":'No designs yet.<div class="cardact"><button class="actbtn" type="button" data-open-design>+ Add design</button></div>'}</div>`;
 }
 $("designSearch").addEventListener("input",()=>{ renderDesigns(); loadDesignImages(); });
@@ -2406,6 +2501,22 @@ $("wageDownload").addEventListener("click",()=>{
 $("payoutTable").addEventListener("click",e=>{
   const btn=e.target.closest("[data-payout]"); if(!btn) return;
   const p=(db.wagePayouts||[]).find(x=>x.id===btn.dataset.payout); if(p) payoutSheet(p);
+});
+// ---- Reports page: one place to open every report (the same ones as the buttons on each page) ----
+function renderReports() {
+  const past=[...(db.wagePayouts||[])].sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
+  const open=periodStart()?'<option value="">Not yet settled</option>':"", keep=$("reportWage").value;
+  $("reportWage").innerHTML=open+past.map(p=>`<option value="${esc(p.id)}">Settled ${esc(fmtDate(p.createdAt))} · ${money(p.total)}</option>`).join("")||'<option value="">No wages yet</option>';
+  if([...$("reportWage").options].some(o=>o.value===keep)) $("reportWage").value=keep;
+  document.querySelector('#view-reports [data-report="wage"]').disabled=!open&&!past.length;
+}
+$("view-reports").addEventListener("click",e=>{
+  const kind=e.target.closest("[data-report]")?.dataset.report; if(!kind) return;
+  if(kind==="stock") return openStockReport();
+  if(kind==="party") return openPartyReport();
+  if(kind==="expense") return $("expReportBtn").click();
+  const p=(db.wagePayouts||[]).find(x=>x.id===$("reportWage").value);
+  if(p) payoutSheet(p); else $("wageDownload").click();
 });
 // Settle: every staff member, or only the ones ticked. Staff with only a carried balance have nothing new to settle.
 const settleDue=()=>new Set([...unpaidWages().map(d=>d.staffId),...unpaidDeductions().filter(x=>!x.carry).map(x=>x.staffId)]);
@@ -2623,12 +2734,12 @@ $("staffForm").addEventListener("submit",async e=>{
 let designEditId=null, designImage;
 function openDesign(d) {
   designEditId=d?d.id:null; designImage=undefined; $("designForm").reset(); hideNotice("designNotice");
-  $("designDialogTitle").textContent=d?`Edit design ${d.number}`:"Add design"; $("designSubmit").textContent=d?"Save":"Add design";
-  $("designDialogSub").textContent=d?"A new wage applies to dispatches from now on. Wages already earned keep their rate.":"The wage is paid per saree dispatched from a loom running this design.";
-  if(d){ $("designNo").value=d.number; $("designName").value=d.name||""; $("designRate").value=d.rate; $("designPicks").value=d.picks??""; $("designTiming").value=d.timing??""; $("designPickCost").value=d.pickCost??""; }
+  designWeftState=[]; $("designWeftGrams").value=""; $("designDialogTitle").textContent=d?`Edit design ${d.number}`:"Add design"; $("designSubmit").textContent=d?"Save":"Add design";
+  $("designDialogSub").textContent=!mods().wages?"Designs can be set on looms and used to track weft per saree.":d?"A new wage applies to dispatches from now on. Wages already earned keep their rate.":"The wage is paid per saree dispatched from a loom running this design.";
+  if(d){ $("designNo").value=d.number; $("designName").value=d.name||""; $("designRate").value=d.rate; $("designPicks").value=d.picks??""; $("designTiming").value=d.timing??""; $("designPickCost").value=d.pickCost??""; designWeftState=weftPartsOf(d).map(x=>({...x})); }
   showDesignPreview(d&&d.hasImage?imgSrc("design",d)||"":null);
   if(d&&d.hasImage&&!imgSrc("design",d)) imageFor("design",d).then(src=>{ if(designEditId===d.id&&designImage===undefined) showDesignPreview(src); });
-  $("designDialog").showModal(); $("designNo").focus();
+  renderDesignWeft(); applyModules(); $("designRate").required=mods().wages; $("designRate").disabled=!mods().wages;   // a hidden 0 would block Save $("designDialog").showModal(); $("designNo").focus();
 }
 function showDesignPreview(src) {
   $("designPreviewBox").hidden=src==null; if(src!=null) $("designPreview").src=src||"";
@@ -2655,7 +2766,7 @@ $("designImgRemove").addEventListener("click",()=>{ designImage=null; $("designF
 document.querySelectorAll("[data-open-design]").forEach(b=>b.addEventListener("click",()=>openDesign(null)));
 $("designForm").addEventListener("submit",async e=>{
   e.preventDefault(); hideNotice("designNotice");
-  const body={number:$("designNo").value,name:$("designName").value,rate:$("designRate").value,picks:$("designPicks").value,timing:$("designTiming").value,pickCost:$("designPickCost").value};
+  const body={number:$("designNo").value,name:$("designName").value,rate:$("designRate").value,picks:$("designPicks").value,timing:$("designTiming").value,pickCost:$("designPickCost").value,weft:designWeftState};
   if(designImage!==undefined) body.image=designImage;
   try{
     const d=await api(designEditId?`/api/designs/${encodeURIComponent(designEditId)}`:"/api/designs",{method:designEditId?"PUT":"POST",body:JSON.stringify(body)});
@@ -2672,7 +2783,7 @@ $("designForm").addEventListener("submit",async e=>{
 async function removeItem(url, title, text, done) {
   if(!await ask({title,text,ok:"Remove",danger:true})) return;
   try{ await api(url,{method:"DELETE"}); toast(done); await refresh(); }
-  catch(err){notice({"#designs":"designListNotice","#staff":"staffListNotice","#expenses":"expenseListNotice","#parties":"partyNotice"}[location.hash]||"wageNotice",err.message)}
+  catch(err){notice({"#designs":"designListNotice","#staff":"staffListNotice","#expenses":"expenseListNotice","#weft":"weftListNotice","#parties":"partyNotice"}[location.hash]||"wageNotice",err.message)}
 }
 $("staffList").addEventListener("click",e=>{
   if(e.target.closest("[data-open-staff-empty]")) return openStaff(null);
@@ -2691,7 +2802,7 @@ let setupLoomId=null;
 let setupChecked=new Set();
 function fillSetup() {
   const l=db.looms.find(x=>x.id===setupLoomId), cur=$("setupDesign").value, sv=$("setupStaff").value;
-  const dl=db.designs||[], label=d=>`${esc(d.number)}${d.name?` · ${esc(d.name)}`:""} · ${money(d.rate)}/saree`;
+  const dl=db.designs||[], label=d=>`${esc(d.number)}${d.name?` · ${esc(d.name)}`:""}${rateText(d)}`;
   $("setupDesigns").innerHTML=dl.length?dl.map(d=>`<label><input type="checkbox" value="${esc(d.id)}"${setupChecked.has(d.id)?" checked":""}> ${label(d)}</label>`).join(""):'<span class="hint">No designs yet. Add one with + New design.</span>';
   fillSetupCurrent(cur||l?.designId||"");
   $("setupStaff").innerHTML='<option value="">— No weaver —</option>'+(db.staff||[]).map(s=>{ const n=db.looms.filter(x=>x.staffId===s.id&&x.id!==setupLoomId).length; return `<option value="${esc(s.id)}">${esc(s.name)}${n?` · also on ${plural(n,"loom")}`:""}</option>`; }).join("");
@@ -2723,7 +2834,111 @@ $("setupForm").addEventListener("submit",async e=>{
   }catch(err){notice("setupNotice",err.message)}
 });
 // ---- Log: every activity, newest first (stored server-side in db.activity) ----
-const LOG_TYPE={warp:["Warp","violet"],bobbin:["Bobbin","blue"],loom:["Loom","blue"],dispatch:["Dispatch","green"],delivery:["Delivery","red"],process:["Process",""],stock:["Stock","teal"],party:["Party","amber"],wages:["Wages","green"],expense:["Expense","amber"]};
+const LOG_TYPE={warp:["Warp","violet"],bobbin:["Bobbin","blue"],loom:["Loom","blue"],dispatch:["Dispatch","green"],delivery:["Delivery","red"],process:["Process",""],stock:["Stock","teal"],party:["Party","amber"],wages:["Wages","green"],expense:["Expense","amber"],weft:["Weft","teal"]};
+// Weft parts of a design (older designs with only weftGrams count as main weft).
+// The factory's own weft types (db.weftTypes); a deleted type keeps the name saved with old records.
+const weftTypes=()=>db.weftTypes||[];
+const weftName=(kind,fallback)=>weftTypes().find(t=>t.id===kind)?.name||fallback||kind;
+const weftPartsOf=d=>Array.isArray(d?.weft)&&d.weft.length?d.weft:d?.weftGrams?[{kind:"main",grams:d.weftGrams}]:[];
+const weftSummary=d=>weftPartsOf(d).map(p=>`${weftName(p.kind,p.name)} ${fmt(p.grams)} g`).join(" · ");
+let designWeftState=[];
+function renderDesignWeft() {
+  const free=weftTypes().filter(t=>!designWeftState.some(p=>p.kind===t.id));
+  $("designWeftKind").innerHTML=free.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("");
+  $("designWeftKind").disabled=$("designWeftGrams").disabled=$("designWeftAdd").disabled=!free.length;
+  $("designWeftList").innerHTML=designWeftState.length?designWeftState.map((p,i)=>`<span class="pill">${esc(weftName(p.kind,p.name))} · ${fmt(p.grams)} g <button type="button" class="smallbtn" data-weft-rm="${i}" aria-label="Remove ${esc(weftName(p.kind,p.name))}">✕</button></span>`).join(" ")+` <span class="hint">Total ${fmt(Math.round(designWeftState.reduce((t,p)=>t+p.grams,0)*10)/10)} g per saree</span>`:"";
+}
+$("designWeftAdd").addEventListener("click",()=>{
+  const g=Number($("designWeftGrams").value), kind=$("designWeftKind").value;
+  if(!kind||!(g>0)){ notice("designNotice","Enter the grams per saree for "+(kind?weftName(kind):"the weft")+"."); $("designWeftGrams").focus(); return; }
+  hideNotice("designNotice"); designWeftState.push({kind,grams:Math.round(g*10)/10}); $("designWeftGrams").value=""; renderDesignWeft(); $("designWeftGrams").focus();
+});
+$("designWeftGrams").addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); $("designWeftAdd").click(); } });
+$("designWeftList").addEventListener("click",e=>{ const b=e.target.closest("[data-weft-rm]"); if(b){ designWeftState.splice(+b.dataset.weftRm,1); renderDesignWeft(); } });
+// ---- Weft: yarn tracked in grams per design. Used = sarees dispatched × the design's grams (snapshot on each dispatch). ----
+const gms=n=>{ n=Math.round(n*10)/10; return Math.abs(n)>=1000?`${fmt(Math.round(n/10)/100)} kg`:`${fmt(n)} g`; };
+function weftTotals() {
+  const by=new Map(), row=(id,no,name)=>by.get(id)||by.set(id,{id,no,name,perSaree:0,sarees:0,used:0,usedMonth:0,inG:0,outG:0}).get(id);
+  const parts={}, part=(k,name)=>parts[k||""]||(parts[k||""]={kind:k||"",name,inG:0,outG:0,used:0});
+  const month=monthKey(todayISO());
+  for(const d of db.designs||[]) row(d.id,d.number,d.name||"").perSaree=weftPartsOf(d).reduce((t,p)=>t+p.grams,0);
+  for(const x of db.deliveries||[]){
+    if(!x.designId||!x.weftGrams) continue;
+    const r=row(x.designId,x.designNo,x.designName||""), g=x.sarees*x.weftGrams;
+    r.sarees+=x.sarees; r.used+=g; if(monthKey((x.createdAt||"").slice(0,10))===month) r.usedMonth+=g;
+    for(const p of (x.weft&&x.weft.length?x.weft:[{kind:"main",grams:x.weftGrams}])) part(p.kind,p.name).used+=x.sarees*p.grams;
+  }
+  for(const x of db.weftStock||[]){
+    const r=row(x.designId||"",x.designNo||"No design",x.designName||""); r[x.kind==="in"?"inG":"outG"]+=x.grams;
+    part(x.part,x.partName)[x.kind==="in"?"inG":"outG"]+=x.grams;
+  }
+  const rows=[...by.values()].map(r=>({...r,balance:r.inG-r.outG-r.used})).filter(r=>r.id===""?(r.inG||r.outG):true);
+  rows.parts=Object.values(parts).map(p=>({...p,balance:p.inG-p.outG-p.used}));
+  return rows;
+}
+function renderWeft() {
+  $("weftTypeList").innerHTML=weftTypes().length?`<p>${weftTypes().map(t=>`<span class="pill">${esc(t.name)}${isAdmin()?` <button type="button" class="smallbtn" data-del-weft-type="${esc(t.id)}" aria-label="Delete ${esc(t.name)}">✕</button>`:""}</span>`).join(" ")}</p>`:'<div class="empty">No weft types. Add one below.</div>';
+  const rows=weftTotals(), all=db.weftStock||[], sum=k=>rows.reduce((t,r)=>t+r[k],0);
+  const dsel=$("weftDesignFilter"), keep=dsel.value;
+  dsel.innerHTML='<option value="">All designs</option><option value="none">No design</option>'+(db.designs||[]).map(d=>`<option value="${esc(d.id)}">${esc(d.number)}${d.name?` · ${esc(d.name)}`:""}</option>`).join("");
+  dsel.value=[...dsel.options].some(o=>o.value===keep)?keep:"";
+  const df=dsel.value, kf=$("weftKindFilter").value, q=$("weftSearch").value.trim().toLowerCase();
+  const list=all.filter(x=>(!df||(df==="none"?!x.designId:x.designId===df))&&(!kf||x.kind===kf)&&(!q||`${x.colour||""} ${x.vendor||""} ${x.billNo||""} ${x.note||""} ${x.designNo||""} ${x.partName||""}`.toLowerCase().includes(q)));
+  $("weftCount").textContent=plural(all.length,"entry").replace(/ys$/,"ies");
+  const bal=sum("balance");
+  $("weftStats").innerHTML=`<div class="stat"><small>Weft in hand</small><strong>${gms(bal)}</strong></div>`+
+    `<div class="stat"><small>Received</small><strong>${gms(sum("inG"))}</strong></div>`+
+    `<div class="stat"><small>Used by dispatches</small><strong>${gms(sum("used"))}</strong></div>`+
+    `<div class="stat"><small>Used this month</small><strong>${gms(sum("usedMonth"))}</strong></div>`+
+    `<div class="stat"><small>Taken out</small><strong>${gms(sum("outG"))}</strong></div>`;
+  $("weftByDesign").innerHTML=rows.length?`<table><thead><tr><th>Design</th><th>Per saree</th><th>Sarees woven</th><th>Received</th><th>Taken out</th><th>Used</th><th>Balance</th></tr></thead><tbody>${rows.map(r=>
+    `<tr><td><b>${esc(r.no)}</b>${r.name?` <span class="hint">${esc(r.name)}</span>`:""}</td><td>${r.perSaree?esc(weftSummary((db.designs||[]).find(d=>d.id===r.id))||`${fmt(r.perSaree)} g`):'<span class="hint">not set</span>'}</td><td>${fmt(r.sarees)}</td><td>${gms(r.inG)}</td><td>${gms(r.outG)}</td><td>${gms(r.used)}</td><td><b style="${r.balance<0?"color:#b91c1c":""}">${gms(r.balance)}</b></td></tr>`).join("")}</tbody></table>`:'<div class="empty">No designs yet. Add a design with its weft grams per saree.</div>';
+  const pr=(rows.parts||[]).filter(p=>p.inG||p.outG||p.used);
+  $("weftByPart").innerHTML=pr.length?`<table><thead><tr><th>Type</th><th>Received</th><th>Taken out</th><th>Used</th><th>Balance</th></tr></thead><tbody>${pr.map(p=>`<tr><td><b>${esc(p.kind?weftName(p.kind,p.name):"Not specified")}</b></td><td>${gms(p.inG)}</td><td>${gms(p.outG)}</td><td>${gms(p.used)}</td><td><b style="${p.balance<0?"color:#b91c1c":""}">${gms(p.balance)}</b></td></tr>`).join("")}</tbody></table>`:'<div class="empty">No weft recorded yet.</div>';
+  $("weftTable").innerHTML=list.length?`<table><thead><tr><th>Date</th><th>Entry</th><th>Type</th><th>Design</th><th>Weight</th><th>Colour / count</th><th>Supplier</th><th>Bill no.</th><th>Note</th><th></th></tr></thead><tbody>${list.map(x=>
+    `<tr data-weft="${esc(x.id)}" class="${flashIds.has(x.id)?"flash":""}"><td>${fmtDate(x.date)}</td><td><span class="pill ${x.kind==="in"?"green":"gray"}">${x.kind==="in"?"Received":"Taken out"}</span></td><td>${esc(x.partName||"—")}</td><td>${esc(x.designNo||"—")}</td><td><b>${x.kind==="in"?"+":"−"}${gms(x.grams)}</b></td><td>${esc(x.colour||"—")}</td><td>${esc(x.vendor||"—")}</td><td>${esc(x.billNo||"—")}</td><td class="logtext">${esc(x.note||"—")}</td><td class="rowacts"><button class="smallbtn" type="button" data-edit-weft>Edit</button><button class="smallbtn danger" type="button" data-del-weft title="Remove">${TRASH_ICON}</button></td></tr>`).join("")}</tbody></table>`:`<div class="empty">${all.length?"No entry matches.":"No weft recorded yet."}</div>`;
+}
+["weftDesignFilter","weftKindFilter"].forEach(i=>$(i).addEventListener("change",renderWeft));
+$("weftSearch").addEventListener("input",renderWeft);
+$("weftTypeForm").addEventListener("submit",async e=>{
+  e.preventDefault(); hideNotice("weftListNotice");
+  try{
+    const t=await api("/api/weft-types",{method:"POST",body:JSON.stringify({name:$("weftTypeName").value})});
+    $("weftTypeName").value=""; toast(`${t.name} added.`); await refresh();
+  }catch(err){notice("weftListNotice",err.message)}
+});
+$("weftTypeList").addEventListener("click",e=>{
+  const b=e.target.closest("[data-del-weft-type]"); if(!b) return;
+  const id=b.dataset.delWeftType;
+  removeItem(`/api/weft-types/${encodeURIComponent(id)}`,`Delete the weft type ${weftName(id)}?`,"Past stock entries and dispatches keep it.","Weft type deleted.");
+});
+let weftEditId=null;
+function openWeft(x,kind) {
+  weftEditId=x?x.id:null; $("weftForm").reset(); hideNotice("weftNotice");
+  const k=x?x.kind:(kind||"in");
+  $("weftDialogTitle").textContent=x?"Edit weft entry":k==="out"?"Take out weft":"Weft received"; $("weftSubmit").textContent=x?"Save":"Add";
+  $("weftDesign").innerHTML='<option value="">— none —</option>'+(db.designs||[]).map(d=>`<option value="${esc(d.id)}">${esc(d.number)}${d.name?` · ${esc(d.name)}`:""}</option>`).join("");
+  const kinds=weftTypes().map(t=>[t.id,t.name]);
+  if(x?.part&&!kinds.some(([i])=>i===x.part)) kinds.push([x.part,x.partName||x.part]);
+  $("weftPart").innerHTML='<option value="">— not specified —</option>'+kinds.map(([i,n])=>`<option value="${esc(i)}">${esc(n)}</option>`).join("");
+  $("weftKind").value=k; $("weftDate").value=x?x.date:todayISO();
+  if(x){ $("weftGramsIn").value=x.grams; $("weftDesign").value=x.designId||""; $("weftPart").value=x.part||""; $("weftColour").value=x.colour||""; $("weftVendor").value=x.vendor||""; $("weftBill").value=x.billNo||""; $("weftNote").value=x.note||""; }
+  $("weftDialog").showModal(); $("weftGramsIn").focus();
+}
+document.querySelectorAll("[data-open-weft]").forEach(b=>b.addEventListener("click",()=>openWeft(null,b.dataset.openWeft)));
+$("weftForm").addEventListener("submit",async e=>{
+  e.preventDefault(); hideNotice("weftNotice");
+  const body={kind:$("weftKind").value,grams:$("weftGramsIn").value,designId:$("weftDesign").value,part:$("weftPart").value,date:$("weftDate").value,colour:$("weftColour").value,vendor:$("weftVendor").value,billNo:$("weftBill").value,note:$("weftNote").value};
+  try{
+    const x=await api(weftEditId?`/api/weft/${encodeURIComponent(weftEditId)}`:"/api/weft",{method:weftEditId?"PUT":"POST",body:JSON.stringify(body)});
+    $("weftDialog").close(); flashIds=new Set([x.id]); toast(weftEditId?"Weft entry saved.":`${gms(x.grams)} ${x.kind==="in"?"added to":"taken out of"} weft stock.`); await refresh();
+  }catch(err){notice("weftNotice",err.message)}
+});
+$("weftTable").addEventListener("click",e=>{
+  const row=e.target.closest("[data-weft]"), x=row&&(db.weftStock||[]).find(y=>y.id===row.dataset.weft); if(!x) return;
+  if(e.target.closest("[data-edit-weft]")) openWeft(x);
+  if(e.target.closest("[data-del-weft]")) removeItem(`/api/weft/${encodeURIComponent(x.id)}`,`Remove this ${gms(x.grams)} weft entry?`,"The weft balance is recalculated.","Weft entry removed.");
+});
 // Expenses: loom costs (per loom) and factory costs (not tied to a loom). Built-in types plus the factory's own
 // (db.expenseTypes, each for one scope). A record keeps its type id in `kind` and the name in `label`.
 const LOOM_EXP_KINDS={warp_join:"Warp join",bobbin_join:"Bobbin join",spares:"Spares",maintenance:"Maintenance"};
@@ -2917,6 +3132,100 @@ function openExpenseReport({from,to,label,loomId}) {
   };
   document.body.classList.add("sheet-open"); $("sheetView").hidden=false; $("sheetView").scrollTop=0;
 }
+// ---- Stock and party payment reports: same printable sheet (Print / Save as PDF, Excel) as wages and expenses ----
+// Fuller names than BUCKET_LABEL: a report lists every bucket.
+const REPORT_BUCKET={sent:"Dispatched",delivered:"Godown",process:"Process",folding:"Folding",stock:"Stock",mai:"Greese (mai)",cleaning:"Cleaning",lot:"Lot",damage:"Damage",dispatched:"With parties",returned:"Returned to owner"};
+const bucketName=b=>REPORT_BUCKET[b]||b||"";
+const moveLabel=m=>m.type==="adjust"?`Count corrected · ${bucketName(m.to)}`:`${bucketName(m.from)} → ${bucketName(m.to)}`;
+function showReport({title,sub,totals,body,rows,file}) {
+  const f=currentFactory();
+  $("sheetTitle").textContent=title;
+  $("sheetPage").innerHTML=`<div class="ws-head"><div style="display:flex;gap:12px;align-items:center"><img src="img/thari-logo-640.png" alt=""><div><h1>${esc(f?.name||"My Thari")}</h1><p>${esc([f?.location,f?.ownerName].filter(Boolean).join(" · "))}</p></div></div>
+      <div class="ws-title"><h2>${esc(title)}</h2><p><b>${esc(sub)}</b></p><p>${esc(whenStamp(new Date().toISOString()))}</p></div></div>
+    <div class="ws-totals">${totals.map(([k,v],i)=>`<div${i===totals.length-1?' class="pay"':""}>${esc(k)}<b>${esc(v)}</b></div>`).join("")}</div>
+    ${body}<div class="ws-foot">My Thari · Track all my loom production</div>`;
+  sheetCsv=()=>{
+    const q=v=>{ const s=String(v??""); return /[",\n]/.test(s)?`"${s.replace(/"/g,'""')}"`:s; };
+    saveBlob(new Blob(["\uFEFF"+[[title],["Factory",f?.name||""],["As of",fmtDate(todayISO())],[],...rows].map(r=>r.map(q).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}),
+      `my-thari-${file}-${(f?.name||"factory").replace(/[^A-Za-z0-9]+/g,"-").toLowerCase()}-${todayISO()}.csv`);
+  };
+  document.body.classList.add("sheet-open"); $("sheetView").hidden=false; $("sheetView").scrollTop=0;
+}
+const reportTable=(head,rows,empty,nums=[])=>`<table><thead><tr>${head.map((h,i)=>`<th${nums.includes(i)?' class="n"':""}>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.length?rows.map(r=>`<tr>${r.map((v,i)=>`<td${nums.includes(i)?' class="n"':""}>${esc(v)}</td>`).join("")}</tr>`).join(""):`<tr><td colspan="${head.length}">${esc(empty)}</td></tr>`}</tbody></table>`;
+// Warp and weft & jari sections of the stock report. Discarded warps are left out.
+function warpReport() {
+  const head=["Warp","Width","Colours","Status","Loom","Length (m)","Used (m)","Left (m)","Sarees left"];
+  const list=db.warps.filter(w=>w.status!=="Discarded").map(w=>({w,st:warpState(w),q:warpSarees(w),loom:db.looms.find(l=>l.warpId===w.id)?.name||""}));
+  const rows=list.map(({w,st,q,loom})=>[w.name,widthLabel(w.widthType),`${w.bodyColor} / ${w.borderColor}`,st.label,loom,w.originalMeters,r2(q.usedM),w.remainingMeters,q.leftSarees]);
+  // Fewer columns on the sheet so it fits a page; the CSV keeps them all.
+  const view=rows.map(([name,width,colours,status,loom,...n])=>[`${name} · ${colours}`,width.replace(" width",""),loom?`${status} · ${loom}`:status,...n.map(fmt)]);
+  return {html:`<h3>Warp</h3>${reportTable(["Warp","Width","Status","Length (m)","Used (m)","Left (m)","Sarees left"],view,"No warps yet",[3,4,5,6])}`,rows:[["Warp"],head,...rows]};
+}
+function weftReport() {
+  if(!mods().weft) return {html:"",rows:[]};
+  const head=["Type","Received (g)","Taken out (g)","Used in sarees (g)","Balance (g)"];
+  const stock=weftTotals().parts.map(p=>[weftName(p.kind,p.name)||"Unspecified",p.inG,p.outG,p.used,p.balance].map((v,i)=>i?Math.round(v*10)/10:v));
+  const eHead=["Date","In / out","Type","Grams","Design","Colour","Vendor","Bill no.","Note"];
+  const entries=[...(db.weftStock||[])].sort((a,b)=>b.date.localeCompare(a.date))
+    .map(x=>[x.date,x.kind==="in"?"Received":"Taken out",weftName(x.part,x.partName)||"",x.grams,x.designNo||"",x.colour||"",x.vendor||"",x.billNo||"",x.note||""]);
+  return {html:`<h3>Weft &amp; jari</h3>${reportTable(head,stock.map(r=>r.map((v,i)=>i?fmt(v):v)),"No weft or jari recorded",[1,2,3,4])}
+      <h3>Weft &amp; jari entries</h3>${reportTable(["Date","In / out","Type","Grams","Details"],entries.map(([d,dir,type,g,...rest])=>[fmtDate(d),dir,type,fmt(g),rest.filter(Boolean).join(" · ")]),"No entries yet",[3])}`,
+    rows:[[],["Weft & jari"],head,...stock,[],eHead,...entries]};
+}
+// Weft & jari woven into the sarees a party holds on priced deliveries, from each design's current grams per saree.
+function partyWeft(clients) {
+  const rows=[];
+  if(mods().weft) for(const c of clients){
+    const by=new Map();
+    for(const m of db.stockMoves||[]){
+      const sign=m.clientId!==c.id?0:m.to==="dispatched"?1:m.from==="dispatched"?-1:0; if(!sign||!m.designId) continue;
+      for(const p of weftPartsOf(designById(m.designId))) by.set(p.kind,(by.get(p.kind)||0)+sign*m.qty*p.grams);
+    }
+    for(const [kind,g] of by) if(g) rows.push([c.name,weftName(kind),Math.round(g*10)/10]);
+  }
+  return rows;
+}
+function openStockReport() {
+  const st=stockOf(), warpName=id=>db.warps.find(w=>w.id===id)?.name||"";
+  // Buckets before "Add to stock" only matter where the Process page is used.
+  const buckets=STOCK_BUCKETS.filter(b=>!(directStock()&&["sent","delivered","process","folding"].includes(b)));
+  const position=buckets.map(b=>[bucketName(b),st[b]||0]);
+  const parties=(db.clients||[]).map(c=>[c.name,partyHolds(c.id)]).filter(r=>r[1]);
+  const moves=[...(db.stockMoves||[])].sort((a,b)=>b.createdAt.localeCompare(a.createdAt))
+    .map(m=>({date:dayKey(m.createdAt),what:moveLabel(m),qty:m.qty,party:(db.clients||[]).find(c=>c.id===m.clientId)?.name||"",design:m.designNo||"",warp:warpName(m.warpId),by:m.by||"",note:m.note||""}));
+  const head=["Date","Movement","Sarees","Party","Design","Warp","By","Note"], warp=warpReport(), weft=weftReport();
+  showReport({title:"Stock report",sub:`Stock position as of ${fmtDate(todayISO())}`,file:"stock",
+    totals:[["With parties",fmt(st.dispatched)],["Damage",fmt(st.damage)],["In stock",fmt(st.stock)]],
+    body:`<h3>Saree stock</h3>${reportTable(["Where","Sarees"],position.map(([k,n])=>[k,fmt(n)]),"",[1])}
+      <h3>Held by parties</h3>${reportTable(["Party","Sarees"],parties.map(([k,n])=>[k,fmt(n)]),"No party holds any sarees",[1])}
+      ${warp.html}${weft.html}
+      <h3>All saree movements</h3>${reportTable(head,moves.map(m=>[fmtDate(m.date),m.what,fmt(m.qty),m.party,m.design,m.warp,m.by,m.note]),"No movements yet",[2])}`,
+    rows:[["Where","Sarees"],...position,[],["Party","Sarees held"],...parties,[],...warp.rows,...weft.rows,[],head,...moves.map(m=>[m.date,m.what,m.qty,m.party,m.design,m.warp,m.by,m.note])]});
+}
+// One statement per party: deliveries add to the balance, priced returns and payments reduce it.
+function partyStatement(c) {
+  const lg=partyLedger(c), line=(m,text,sign)=>({date:dayKey(m.createdAt),at:m.createdAt,text:`${text}${m.designNo?` · ${m.designNo}`:""}${m.amount==null?" (not priced)":""}`,qty:m.qty,rate:m.rate??"",billed:sign*(m.amount||0),paid:0});
+  const lines=[...lg.out.map(m=>line(m,"Delivery",1)),...lg.back.map(m=>line(m,"Return",-1)),
+    ...lg.pays.map(p=>({date:p.date,at:p.createdAt,text:`Payment · ${p.mode}${p.note?` · ${p.note}`:""}`,qty:"",rate:"",billed:0,paid:p.amount}))]
+    .sort((a,b)=>a.date.localeCompare(b.date)||a.at.localeCompare(b.at));
+  let bal=0; lines.forEach(l=>l.balance=bal=r2(bal+l.billed-l.paid));
+  return {c,lg,lines};
+}
+function openPartyReport() {
+  const all=(db.clients||[]).map(partyStatement), sum=k=>r2(all.reduce((t,x)=>t+x.lg[k],0));
+  const summaryHead=["Party","Holds (sarees)","Billed","Returns","Paid","Balance"];
+  const head=["Date","Details","Sarees","Rate","Billed","Paid","Balance"];
+  const wefts=partyWeft(db.clients||[]), weftHead=["Party","Weft / jari","Grams"];
+  showReport({title:"Party payment report",sub:`Accounts as of ${fmtDate(todayISO())}`,file:"party-payments",
+    totals:[["Billed",money(sum("billed"))],["Returns",money(sum("credit"))],["Paid",money(sum("paid"))],["Balance",balText(sum("balance"))]],
+    body:`<h3>Summary</h3>${reportTable(summaryHead,all.map(({c,lg})=>[c.name,fmt(partyHolds(c.id)),money(lg.billed),money(lg.credit),money(lg.paid),balText(lg.balance)]),"No parties yet",[1,2,3,4,5])}
+      ${all.filter(x=>x.lines.length).map(({c,lg,lines})=>`<h3>${esc(c.name)} · ${esc(balText(lg.balance))}</h3>${reportTable(head,lines.map(l=>[fmtDate(l.date),l.text,l.qty===""?"":fmt(l.qty),l.rate===""?"":money(l.rate),l.billed?money(l.billed):"",l.paid?money(l.paid):"",money(l.balance)]),"",[2,3,4,5,6])}`).join("")}
+      ${mods().weft?`<h3>Weft &amp; jari in delivered sarees</h3>${reportTable(weftHead,wefts.map(([c,n,g])=>[c,n,fmt(g)]),"No deliveries with a design that has weft grams",[2])}`:""}`,
+    rows:[summaryHead,...all.map(({c,lg})=>[c.name,partyHolds(c.id),lg.billed,lg.credit,lg.paid,lg.balance]),[],["Party",...head],
+      ...all.flatMap(({c,lines})=>lines.map(l=>[c.name,l.date,l.text,l.qty,l.rate,l.billed,l.paid,l.balance])),...(wefts.length?[[],weftHead,...wefts]:[])]});
+}
+$("stockReportBtn").addEventListener("click",openStockReport);
+$("partyReportBtn").addEventListener("click",openPartyReport);
 let logLimit=200;
 function renderLog() {
   const type=$("logType").value, q=$("logSearch").value.trim().toLowerCase();
@@ -2946,7 +3255,7 @@ function partyLedger(c) {
 const balText=b=>b>0?`${money(b)} due`:b<0?`${money(-b)} advance`:"Settled";
 const partyValue=c=>(db.stockMoves||[]).filter(m=>m.clientId===c.id&&m.to==="dispatched"&&m.amount!=null).reduce((t,m)=>({amt:t.amt+m.amount,n:t.n+m.qty}),{amt:0,n:0});
 function renderParties() {
-  const all=db.clients||[], q=$("partySearch").value.trim().toLowerCase(), wages=mods().wages;
+  const all=db.clients||[], q=$("partySearch").value.trim().toLowerCase(), wages=mods().designs;
   const list=all.filter(c=>!q||`${c.name} ${c.address||""}`.toLowerCase().includes(q));
   $("partyCount").textContent=plural(all.length,"party").replace("partys","parties");
   $("partyGrid").innerHTML=list.length?list.map(c=>{
@@ -2966,7 +3275,7 @@ function openParty(c) {
   $("clientDialogTitle").textContent=c?`Edit ${c.name}`:"Add party"; $("clientSubmit").textContent=c?"Save":"Add party";
   $("clientDialogSub").textContent=c?"Change the details and the rate per saree for each design.":"The party you deliver sarees to.";
   if(c){ $("clientName").value=c.name; $("clientAddress").value=c.address||""; }
-  $("clientRatesBox").hidden=!mods().wages;
+  $("clientRatesBox").hidden=!mods().designs;
   renderPartyRates(Object.fromEntries(Object.entries(c?.rates||{}).map(([id,r])=>[id,{on:true,value:r}])));
   $("clientDialog").showModal(); $("clientName").focus();
 }
@@ -3058,7 +3367,7 @@ function showLogin(message) {
 }
 function signOut(message) {
   session={token:null,user:null,factories:[]}; currentFactoryId=null; store_.set("loom.token",null);
-  db={warps:[],bobbins:[],looms:[],deliveries:[],clients:[],stockMoves:[],staff:[],designs:[],wagePayouts:[],wageDeductions:[],expenses:[]};
+  db={warps:[],bobbins:[],looms:[],deliveries:[],clients:[],stockMoves:[],staff:[],designs:[],wagePayouts:[],wageDeductions:[],expenses:[],weftStock:[]};
   $("userMenu").hidden=true; showLogin(message);
 }
 function applySession({user,factories}) {
@@ -3138,7 +3447,7 @@ async function loadSettings() {
   $("setFactoryCount").textContent=plural(i.factories.length,"factory").replace(/ys$/,"ies");
   $("setFactoryTable").innerHTML=i.factories.length?`<table><thead><tr><th>Factory</th><th>Owner</th><th>Users</th><th></th></tr></thead><tbody>${i.factories.map(f=>{
     const users=i.users.filter(u=>u.role!=="admin"&&u.factoryIds.includes(f.id)).map(u=>u.name||u.username);
-    return `<tr data-id="${esc(f.id)}"><td><strong>${esc(f.name)}</strong><br><span style="color:var(--muted)">${esc(f.location)}</span><br><span class="pill ${f.modules?.wages===false?"amber":"green"}">${f.modules?.stock===false?"Wages only (re-save to change)":f.modules?.wages===false?"Stock only":`Stock + Wages${f.modules?.process===true?" + Process":""}`}</span></td><td>${esc(f.ownerName)}${f.ownerPhone?`<br><span style="color:var(--muted)">${esc(f.ownerPhone)}</span>`:""}${f.ownerEmail?`<br><span style="color:var(--muted)">${esc(f.ownerEmail)}</span>`:""}</td><td>${users.length?esc(users.join(", ")):'<span style="color:var(--muted)">Admins only</span>'}</td><td class="rowacts"><button class="smallbtn" data-fac="edit">Edit</button><button class="smallbtn danger" data-fac="reset">Reset</button><button class="smallbtn danger" data-fac="delete">Delete</button></td></tr>`;
+    return `<tr data-id="${esc(f.id)}"><td><strong>${esc(f.name)}</strong><br><span style="color:var(--muted)">${esc(f.location)}</span><br><span class="hint">${esc(["Stock",...FAC_MODS.filter(k=>mods(f)[k]).map(k=>({weft:"Weft & jari"}[k]||k[0].toUpperCase()+k.slice(1)))].join(" · "))}</span></td><td>${esc(f.ownerName)}${f.ownerPhone?`<br><span style="color:var(--muted)">${esc(f.ownerPhone)}</span>`:""}${f.ownerEmail?`<br><span style="color:var(--muted)">${esc(f.ownerEmail)}</span>`:""}</td><td>${users.length?esc(users.join(", ")):'<span style="color:var(--muted)">Admins only</span>'}</td><td class="rowacts"><button class="smallbtn" data-fac="edit">Edit</button><button class="smallbtn danger" data-fac="reset">Reset</button><button class="smallbtn danger" data-fac="delete">Delete</button></td></tr>`;
   }).join("")}</tbody></table>`:'<div class="empty">No factories yet. Add the first one.</div>';
   $("setUserCount").textContent=plural(i.users.length,"user");
   $("setUserTable").innerHTML=`<table><thead><tr><th>User</th><th>Role</th><th>Factories</th><th></th></tr></thead><tbody>${i.users.map(u=>{
@@ -3177,13 +3486,14 @@ async function loadSettings() {
 }
 // Factories
 let editingFactory=null;
+const FAC_MODS=["bobbins","weft","designs","weavers","wages","expenses"];
 function openFactoryDialog(f) {
   editingFactory=f||null; $("factoryForm").reset(); hideNotice("factoryNotice");
   $("factoryDialogTitle").textContent=f?`Edit ${f.name}`:"Add factory"; $("factorySubmit").textContent=f?"Save changes":"Add factory";
   if(f){ $("facName").value=f.name; $("facLocation").value=f.location; $("facOwner").value=f.ownerName; $("facPhone").value=f.ownerPhone||""; $("facEmail").value=f.ownerEmail||""; }
-  const m=f?.modules, pick=m?.wages===false?"stock":"both";
-  $("facProcess").checked=m?.process===true;
-  $("factoryForm").querySelector(`input[name=facModules][value=${pick}]`).checked=true;
+  const m=mods(f);
+  $("facProcess").checked=m.process;
+  for(const k of FAC_MODS) $(`fac${k[0].toUpperCase()+k.slice(1)}`).checked=m[k];
   $("factoryForm").querySelector(`input[name=facBasis][value=${f?.wageBasis==="shift"?"shift":"saree"}]`).checked=true;
   const list=f?(Array.isArray(f.shifts)?f.shifts:f.shift?[{name:"Shift 1",...f.shift}]:[]):[];
   $("facShiftRows").innerHTML=""; (list.length?list:[{name:"Shift 1",start:"06:00",hours:8,rate:""}]).forEach(addShiftRow);
@@ -3200,24 +3510,31 @@ function addShiftRow(x={}) {
 }
 $("facShiftAdd").addEventListener("click",()=>{ if($("facShiftRows").children.length>=6) return notice("factoryNotice","A factory can have up to 6 shifts."); const n=$("facShiftRows").children.length; addShiftRow({name:n===1?"Night":`Shift ${n+1}`,start:n===1?"18:00":"06:00",hours:8}); });
 $("facShiftRows").addEventListener("click",e=>{ if(e.target.closest("[data-rm]")){ e.target.closest(".shiftrow").remove(); syncFactoryOptions(); } });
-// Stock only: no wages, so the wage options are greyed out. Paying per saree: the shift options are greyed out.
+// Without Wages the wage options are greyed out. Paying per saree: the shift options are greyed out.
 function syncFactoryOptions() {
-  const mod=$("factoryForm").querySelector("input[name=facModules]:checked").value, noWages=mod==="stock";
+  const noWages=!$("facWages").checked;
+  // Wages keeps Designs and Weavers on.
+  for(const id of ["facDesigns","facWeavers"]){ const box=$(id); if(!noWages) box.checked=true; box.disabled=!noWages; }
   const basis=$("factoryForm").querySelector("input[name=facBasis]:checked").value, shiftOff=noWages||basis!=="shift";
   $("facProcessBox").hidden=noWages;
   $("facWageBox").classList.toggle("off",noWages); $("facShiftBox").classList.toggle("off",shiftOff);
   $("factoryForm").querySelectorAll("input[name=facBasis]").forEach(i=>i.disabled=noWages);
   $("facShiftBox").querySelectorAll("input,button").forEach(i=>i.disabled=shiftOff);
-  $("facWageHint").textContent=noWages?"Not used: this factory is set to Stock only.":"";
-  $("facShiftBox").querySelector("label").textContent=noWages?"Shifts (not used with Stock only)":basis!=="shift"?"Shifts (used only when wages are calculated by shift)":"Shifts";
+  $("facWageHint").textContent=noWages?"Not used: Wages is not ticked for this factory.":"";
+  $("facShiftBox").querySelector("label").textContent=noWages?"Shifts (not used without Wages)":basis!=="shift"?"Shifts (used only when wages are calculated by shift)":"Shifts";
   $("facShiftRows").querySelectorAll("[data-rm]").forEach(b=>b.hidden=$("facShiftRows").children.length<2);
 }
-$("factoryForm").addEventListener("change",e=>{ if(e.target.name==="facModules"||e.target.name==="facBasis") syncFactoryOptions(); });
+$("factoryForm").addEventListener("change",e=>{ if(e.target.id==="facWages"||e.target.name==="facBasis") syncFactoryOptions(); });
 $("addFactoryBtn").addEventListener("click",()=>openFactoryDialog());
 $("factoryForm").addEventListener("submit",async e=>{
   e.preventDefault(); hideNotice("factoryNotice");
-  const pick=$("factoryForm").querySelector("input[name=facModules]:checked").value;
-  const body=JSON.stringify({name:$("facName").value,location:$("facLocation").value,ownerName:$("facOwner").value,ownerPhone:$("facPhone").value,ownerEmail:$("facEmail").value,modules:{stock:true,wages:pick!=="stock",process:pick==="both"&&$("facProcess").checked},wageBasis:$("factoryForm").querySelector("input[name=facBasis]:checked").value,shifts:[...$("facShiftRows").querySelectorAll(".shiftrow")].map(r=>({name:r.querySelector("[data-f=name]").value,start:r.querySelector("[data-f=start]").value,hours:r.querySelector("[data-f=hours]").value,rate:r.querySelector("[data-f=rate]").value}))});
+  const on=Object.fromEntries(FAC_MODS.map(k=>[k,$(`fac${k[0].toUpperCase()+k.slice(1)}`).checked]));
+  const body=JSON.stringify({name:$("facName").value,location:$("facLocation").value,ownerName:$("facOwner").value,ownerPhone:$("facPhone").value,ownerEmail:$("facEmail").value,modules:{stock:true,...on,process:on.wages&&$("facProcess").checked},wageBasis:$("factoryForm").querySelector("input[name=facBasis]:checked").value,shifts:[...$("facShiftRows").querySelectorAll(".shiftrow")].map(r=>({name:r.querySelector("[data-f=name]").value,start:r.querySelector("[data-f=start]").value,hours:r.querySelector("[data-f=hours]").value,rate:r.querySelector("[data-f=rate]").value}))});
+  // Wages without Include Process skips the Process page, and sarees part-way through it become stock for good.
+  const was=editingFactory&&mods(editingFactory);
+  if(was&&!(was.wages&&!was.process)&&on.wages&&!$("facProcess").checked&&!await ask({title:`Skip Process for ${editingFactory.name}?`,
+    text:"With Wages ticked and Include Process unticked, the Process page is hidden and sarees still in process count as finished stock. Turning this off later will not move them back. To keep the Process page, cancel and tick Include Process.",
+    ok:"Save anyway",danger:true})) return;
   try{
     const f=await api(editingFactory?`/api/admin/factories/${encodeURIComponent(editingFactory.id)}`:"/api/admin/factories",{method:editingFactory?"PUT":"POST",body});
     $("factoryDialog").close(); toast(editingFactory?`${f.name} updated.`:`${f.name} created.`);

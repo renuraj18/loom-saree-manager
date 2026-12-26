@@ -26,6 +26,7 @@ function readDb(factoryId) {
   // Stock + Wages factories have no Process step: see stockFor(). Not enumerable, so it is never saved to the file.
   const f = store.readAccounts().factories.find(x => x.id === factoryId);
   Object.defineProperty(db, "direct", { value: noProcess(f), enumerable: false, configurable: true });
+  Object.defineProperty(db, "noBobbins", { value: !modulesOf(f).bobbins, enumerable: false, configurable: true });
   return db;
 }
 // Atomic (temp file + rename), so a crash or power cut mid-write never leaves a half-written file.
@@ -44,9 +45,10 @@ function isSpent(warp) {
 // Brings older data files up to the current shape. Returns true if anything changed.
 function migrateDb(db) {
   let changed = false;
-  for (const key of ["clients", "stockMoves", "staff", "designs", "wagePayouts", "wageDeductions", "wageShifts", "partyPayments", "bobbins", "expenses", "expenseTypes"]) {
+  for (const key of ["clients", "stockMoves", "staff", "designs", "wagePayouts", "wageDeductions", "wageShifts", "partyPayments", "bobbins", "expenses", "expenseTypes", "weftStock"]) {
     if (!Array.isArray(db[key])) { db[key] = []; changed = true; }
   }
+  if (!Array.isArray(db.weftTypes)) { db.weftTypes = DEFAULT_WEFT_TYPES.map(([id, name]) => ({ id, name })); changed = true; }
   if (!Array.isArray(db.activity)) { db.activity = seedActivity(db); db.activityVersion = 2; changed = true; }
   // Log v2: a loom delivery is now called a dispatch, and stock sent to a party a delivery.
   if ((db.activityVersion || 1) < 2) {
@@ -186,7 +188,7 @@ const BOARD = {
 function loomState(db, loom) {
   if (loom.stoppedAt) return { running: false, manual: true, reason: loom.stopReason || "Stopped by hand" };
   if (!loom.warpId) return { running: false, reason: loom.warpEnded ? `Warp ${loom.warpEnded.name} finished` : "No warp" };
-  if (loom.needsBobbin && !loom.bobbinId) return { running: false, reason: loom.bobbinEnded ? `Bobbin ${loom.bobbinEnded.name} finished` : "No bobbin" };
+  if (loom.needsBobbin && !db.noBobbins && !loom.bobbinId) return { running: false, reason: loom.bobbinEnded ? `Bobbin ${loom.bobbinEnded.name} finished` : "No bobbin" };
   return { running: true, reason: "" };
 }
 // Returns [httpStatus, message] if the warp/bobbin cannot be put on the loom, else null.
@@ -215,18 +217,30 @@ app.get("/api/health", (_req, res) => res.json({ status: "ok", app: "My Thari" }
 app.use("/api/auth", authRouter());
 app.use("/api/admin", requireAuth, requireAdmin, require("./admin")({ flushToStock: id => flushToStock(id) }));
 // Everything below works on one factory's data and needs a signed-in user with access to it.
-app.use(["/api/data", "/api/warps", "/api/bobbins", "/api/looms", "/api/deliveries", "/api/clients", "/api/stock", "/api/order", "/api/staff", "/api/designs", "/api/wages", "/api/expenses", "/api/expense-types"], requireAuth, factoryScope);
+app.use(["/api/data", "/api/warps", "/api/bobbins", "/api/looms", "/api/deliveries", "/api/clients", "/api/stock", "/api/order", "/api/staff", "/api/designs", "/api/weft", "/api/weft-types", "/api/wages", "/api/expenses", "/api/expense-types"], requireAuth, factoryScope);
 // Each factory turns the Stock module (process, stock, parties) and the Wages module (staff, designs,
 // wages) on or off in Settings (factory.modules, missing = on). Production (warps, looms, dispatch) is always on.
 // Stock + Wages factories skip the Process step unless "Include Process" is ticked (modules.process).
 const noProcess = f => !!f && modulesOf(f).stock && modulesOf(f).wages && f?.modules?.process !== true;
-const modulesOf = f => ({ stock: f?.modules?.stock !== false, wages: f?.modules?.wages !== false });
+// Optional parts a factory can switch off (checkboxes in Settings). Wages needs designs and weavers, so it
+// switches them on. Factories saved before these flags keep what they had: designs, weavers and expenses
+// follow wages; bobbins and weft & jari are on.
+const modulesOf = f => {
+  const m = f?.modules || {}, wages = m.wages !== false;
+  return { stock: m.stock !== false, wages, designs: wages || m.designs === true, weavers: wages || m.weavers === true,
+    expenses: m.expenses === undefined ? wages : m.expenses !== false, bobbins: m.bobbins !== false, weft: m.weft !== false };
+};
 const needModule = (name, label) => (req, res, next) => modulesOf(req.factory)[name] ? next()
   : res.status(403).json({ error: `${label} is turned off for this factory. An admin can turn it on in Settings.` });
 app.use(["/api/stock", "/api/clients"], needModule("stock", "Stock"));
-app.use(["/api/staff", "/api/designs", "/api/wages", "/api/looms/:id/setup"], needModule("wages", "Wages"));
-// Stock-only factories have no looms to cost, so Expenses is off for them too (it follows the Wages module).
-app.use(["/api/expenses", "/api/expense-types"], needModule("wages", "Expenses"));
+app.use(["/api/weft", "/api/weft-types"], needModule("weft", "Weft & jari"));
+app.use("/api/bobbins", needModule("bobbins", "Bobbins"));
+app.use("/api/staff", needModule("weavers", "Weavers"));
+app.use("/api/designs", needModule("designs", "Designs"));
+app.use("/api/wages", needModule("wages", "Wages"));
+app.use(["/api/expenses", "/api/expense-types"], needModule("expenses", "Expenses"));
+app.use("/api/looms/:id/setup", (req, res, next) => modulesOf(req.factory).designs || modulesOf(req.factory).weavers ? next()
+  : res.status(403).json({ error: "Designs and Weavers are turned off for this factory. An admin can turn them on in Settings." }));
 // Design images and staff photos are left out (only hasImage); the page loads each one from
 // /api/designs/:id/image or /api/staff/:id/image.
 const noImage = ({ image, ...rest }) => ({ ...rest, hasImage: !!image });
@@ -358,8 +372,8 @@ app.post("/api/deliveries", (req, res) => {
   if (metersToReduce > warp.remainingMeters + 1e-9) {
     return res.status(400).json({ error: `Not enough warp meters. Available: ${warp.remainingMeters.toFixed(2)} m; required: ${metersToReduce.toFixed(2)} m.` });
   }
-  const bobbin = loom.bobbinId ? db.bobbins.find(b => b.id === loom.bobbinId) : null;
-  if (loom.needsBobbin && !bobbin) return res.status(409).json({ error: `${loom.name} needs a bobbin to run. Put a bobbin on it first.` });
+  const bobbin = loom.bobbinId && !db.noBobbins ? db.bobbins.find(b => b.id === loom.bobbinId) : null;
+  if (loom.needsBobbin && !db.noBobbins && !bobbin) return res.status(409).json({ error: `${loom.name} needs a bobbin to run. Put a bobbin on it first.` });
   if (bobbin && metersToReduce > bobbin.remainingMeters + 1e-9) {
     return res.status(400).json({ error: `Not enough bobbin on ${loom.name}. ${bobbin.name} has ${bobbin.remainingMeters.toFixed(2)} m; required: ${metersToReduce.toFixed(2)} m.` });
   }
@@ -372,7 +386,7 @@ app.post("/api/deliveries", (req, res) => {
     widthType: loom.widthType, sarees: quantity, metersReduced: Number(metersToReduce.toFixed(2)),
     remainingMeters: warp.remainingMeters, note, lrNumber, createdAt: new Date().toISOString(),
     ...(bobbin ? { bobbinId: bobbin.id, bobbinName: bobbin.name, bobbinRemaining: bobbin.remainingMeters } : {}),
-    ...(modulesOf(req.factory).wages ? dispatchWage(req.factory, db, loom, quantity, designId || loom.designId) : {})
+    ...(modulesOf(req.factory).designs || modulesOf(req.factory).weavers ? dispatchWage(req.factory, db, loom, quantity, designId || loom.designId) : {})
   };
   db.deliveries.unshift(delivery);
   if (delivery.designId && loom.designId !== delivery.designId) loom.designId = delivery.designId; // the loom is now weaving this design
@@ -572,13 +586,19 @@ app.put("/api/looms/:id", (req, res) => {
   const name = cleanText(body.name), widthType = body.widthType, needsBobbin = body.needsBobbin === true;
   if (!name || !["single", "triple"].includes(widthType)) return res.status(400).json({ error: "Enter loom number and width type." });
   if (db.looms.some(l => l !== loom && l.name.toLowerCase() === name.toLowerCase())) return res.status(409).json({ error: "A loom with this number/name already exists." });
-  if (widthType !== loom.widthType && (loom.warpId || loom.bobbinId)) return res.status(409).json({ error: "Take the warp and bobbin off this loom before changing its width." });
+  if (widthType !== loom.widthType && (loom.warpId || (loom.bobbinId && !db.noBobbins))) return res.status(409).json({ error: "Take the warp and bobbin off this loom before changing its width." });
   if (!needsBobbin && loom.bobbinId) return res.status(409).json({ error: "Take the bobbin off this loom before setting it to warp only." });
   const changes = [];
   if (name !== loom.name) changes.push(`renamed ${name}`);
   if (widthType !== loom.widthType) changes.push(`${widthType} width`);
   if (needsBobbin !== !!loom.needsBobbin) changes.push(needsBobbin ? "now needs a bobbin" : "now warp only");
   const old = loom.name;
+  // With Bobbins unticked nobody can take one off by hand, so a width change releases it.
+  if (widthType !== loom.widthType && loom.bobbinId) {
+    const bobbin = db.bobbins.find(b => b.id === loom.bobbinId);
+    if (bobbin) { Object.assign(bobbin, { status: "Ready", assignedLoomId: null }); delete bobbin.startedAt; }
+    loom.bobbinId = null;
+  }
   Object.assign(loom, { name, widthType, needsBobbin });
   if (changes.length) logEvent(db, req, "loom", `Loom ${old} updated · ${changes.join(", ")}`);
   writeDb(req.factoryId, db);
@@ -725,6 +745,14 @@ const round2 = n => Math.round(n * 100) / 100;
 // A loom can have several designs (designIds); designId is the one weaving now and is what a dispatch uses.
 // How a factory pays its weavers (factory settings): "saree" = sarees dispatched × the design's rate,
 // "shift" = shifts worked (entered on the Wages page) × the factory's wage per shift.
+// Weft of a design, one part at a time: main weft, meena 1, meena 2 and jari, each with grams per saree.
+// An older design with only weftGrams counts as main weft.
+// Each factory keeps its own list of weft types (db.weftTypes, managed on the Weft & jari page).
+// "jari" keeps its id as Jari 1 so earlier designs and entries still match.
+const DEFAULT_WEFT_TYPES = [["main", "Main weft"], ["meena1", "Meena 1"], ["meena2", "Meena 2"], ["jari", "Jari 1"], ["jari2", "Jari 2"]];
+const weftName = (db, kind, fallback) => db.weftTypes.find(t => t.id === kind)?.name || fallback || kind;
+const round1 = n => Math.round(n * 10) / 10;
+const weftPartsOf = d => Array.isArray(d?.weft) && d.weft.length ? d.weft : d?.weftGrams ? [{ kind: "main", grams: d.weftGrams }] : [];
 const wageBasisOf = f => f?.wageBasis === "shift" ? "shift" : "saree";
 // The factory's shifts [{ name, start, hours, rate }] (an older single `shift` counts as "Shift 1").
 const shiftsOf = f => Array.isArray(f?.shifts) ? f.shifts : f?.shift ? [{ name: "Shift 1", ...f.shift }] : [];
@@ -733,15 +761,18 @@ function wageFor(db, loom, quantity, designId = loom.designId) {
   const staff = db.staff.find(s => s.id === loom.staffId);
   const design = db.designs.find(d => d.id === designId);
   const out = {};
-  if (design) Object.assign(out, { designId: design.id, designNo: design.number, designName: design.name, rate: design.rate });
+  if (design) Object.assign(out, { designId: design.id, designNo: design.number, designName: design.name });
+  if (design?.rate > 0) out.rate = design.rate;   // designs added while Wages was off have no rate yet
+  const parts = weftPartsOf(design).map(p => ({ ...p, name: weftName(db, p.kind) }));
+  if (parts.length) Object.assign(out, { weft: parts, weftGrams: round1(parts.reduce((t, p) => t + p.grams, 0)) }); // weft grams per saree when dispatched
   if (staff) Object.assign(out, { staffId: staff.id, staffName: staff.name });
-  if (staff && design) out.wage = round2(quantity * design.rate);
+  if (staff && design?.rate > 0) out.wage = round2(quantity * design.rate);
   return out;
 }
 // In shift mode a dispatch records the weaver and design but no per-saree wage.
 function dispatchWage(factory, db, loom, quantity, designId) {
   const out = wageFor(db, loom, quantity, designId);
-  if (wageBasisOf(factory) === "shift") { delete out.wage; delete out.rate; }
+  if (!modulesOf(factory).wages || wageBasisOf(factory) === "shift") { delete out.wage; delete out.rate; }
   return out;
 }
 const unpaidDispatches = db => db.deliveries.filter(d => d.wage != null && !d.payoutId);
@@ -956,8 +987,83 @@ app.delete("/api/expense-types/:id", (req, res) => {
   res.json({ removed: t.id });
 });
 
-function designBody(body) {
-  const number = cleanText(body.number), name = cleanText(body.name), rate = rateField(body.rate), image = imageField(body.image);
+// Weft (yarn for the cross threads, not the bobbin) is tracked in grams per design. A design says how many grams
+// one saree takes (design.weftGrams) and each dispatch snapshots that figure, so use = sarees × grams. Stock coming
+// in (kind "in") and other weft taken out such as wastage or returns (kind "out") are entries in db.weftStock,
+// optionally tagged with a design. Balance = in − out − used by dispatches (worked out by the page).
+function weftBody(db, body, current) {
+  const kind = cleanText(body.kind) || "in";
+  if (kind !== "in" && kind !== "out") return { error: "Choose received or taken out." };
+  const grams = Number(body.grams);
+  if (!Number.isFinite(grams) || grams <= 0) return { error: "Enter the weight in grams (more than 0)." };
+  const date = body.date ? isoDate(body.date) : new Date().toISOString().slice(0, 10);
+  if (!date) return { error: "Enter a valid date." };
+  const designId = cleanText(body.designId);
+  const design = designId ? db.designs.find(d => d.id === designId) : null;
+  if (designId && !design) return { error: "Design not found." };
+  const part = cleanText(body.part);
+  // An entry being edited may keep a type that has since been deleted.
+  if (part && !db.weftTypes.some(t => t.id === part) && part !== current?.part) return { error: "Choose a weft type from the list." };
+  return { value: { kind, grams: Math.round(grams * 10) / 10, date, part, partName: part ? weftName(db, part, current?.partName) : "", designId: design?.id || null, designNo: design?.number || "", designName: design?.name || "",
+    colour: cleanText(body.colour).slice(0, 60), vendor: cleanText(body.vendor).slice(0, 120), billNo: cleanText(body.billNo).slice(0, 60), note: cleanText(body.note).slice(0, 500) } };
+}
+const weftText = x => `${x.kind === "in" ? "Weft received" : "Weft taken out"} ${x.grams} g${x.partName ? ` · ${x.partName}` : ""}${x.designNo ? ` · design ${x.designNo}` : ""}${x.colour ? ` · ${x.colour}` : ""}${x.vendor ? ` · ${x.vendor}` : ""}`;
+app.post("/api/weft", (req, res) => {
+  const db = readDb(req.factoryId);
+  const r = weftBody(db, req.body || {});
+  if (r.error) return res.status(400).json({ error: r.error });
+  const x = { id: id("WFT"), ...r.value, by: actor(req), createdAt: new Date().toISOString() };
+  db.weftStock.unshift(x);
+  logEvent(db, req, "weft", weftText(x));
+  writeDb(req.factoryId, db);
+  res.status(201).json(x);
+});
+app.put("/api/weft/:id", (req, res) => {
+  const db = readDb(req.factoryId);
+  const x = db.weftStock.find(e => e.id === req.params.id);
+  if (!x) return res.status(404).json({ error: "Weft entry not found." });
+  const r = weftBody(db, req.body || {}, x);
+  if (r.error) return res.status(400).json({ error: r.error });
+  Object.assign(x, r.value, { updatedAt: new Date().toISOString() });
+  logEvent(db, req, "weft", `${weftText(x)} (edited)`);
+  writeDb(req.factoryId, db);
+  res.json(x);
+});
+app.delete("/api/weft/:id", (req, res) => {
+  const db = readDb(req.factoryId);
+  const x = db.weftStock.find(e => e.id === req.params.id);
+  if (!x) return res.status(404).json({ error: "Weft entry not found." });
+  db.weftStock = db.weftStock.filter(e => e !== x);
+  logEvent(db, req, "weft", `${weftText(x)} (removed)`);
+  writeDb(req.factoryId, db);
+  res.json({ removed: x.id });
+});
+
+app.post("/api/weft-types", (req, res) => {
+  const db = readDb(req.factoryId);
+  const name = cleanText((req.body || {}).name).slice(0, 40);
+  if (!name) return res.status(400).json({ error: "Enter the weft type's name." });
+  if (db.weftTypes.some(t => t.name.toLowerCase() === name.toLowerCase())) return res.status(409).json({ error: "This weft type already exists." });
+  const type = { id: id("WTY"), name };
+  db.weftTypes.push(type);
+  logEvent(db, req, "weft", `Weft type ${name} added`);
+  writeDb(req.factoryId, db);
+  res.status(201).json(type);
+});
+app.delete("/api/weft-types/:id", requireAdmin, (req, res) => {
+  const db = readDb(req.factoryId);
+  const type = db.weftTypes.find(t => t.id === req.params.id);
+  if (!type) return res.status(404).json({ error: "Weft type not found." });
+  const used = db.designs.filter(d => weftPartsOf(d).some(p => p.kind === type.id)).map(d => d.number);
+  if (used.length) return res.status(409).json({ error: `${type.name} is used by design ${used.join(", ")}. Remove it from the design first.` });
+  db.weftTypes = db.weftTypes.filter(t => t !== type);
+  logEvent(db, req, "weft", `Weft type ${type.name} deleted`);
+  writeDb(req.factoryId, db);
+  res.json({ removed: type.id });
+});
+
+function designBody(body, db, needRate = true) {
+  const number = cleanText(body.number), name = cleanText(body.name), rate = rateField(body.rate) ?? (needRate ? null : 0), image = imageField(body.image);
   if (!number) return { error: "Enter the design number." };
   if (rate == null) return { error: "Enter the wage per saree (more than 0)." };
   if (image === false) return { error: "The image could not be used. Choose a JPG or PNG photo." };
@@ -971,16 +1077,28 @@ function designBody(body) {
   };
   const picks = opt(body.picks, "Number of picks", true, 0), timing = opt(body.timing, "Timing", false, 2), pickCost = opt(body.pickCost, "Cost per pick", false, 4);
   for (const x of [picks, timing, pickCost]) if (x.error) return { error: x.error };
-  return { number, name, rate, image, picks: picks.value, timing: timing.value, pickCost: pickCost.value };
+  // Weft parts: [{ kind: main|meena1|meena2|jari, grams }], each kind once. A plain weftGrams counts as main weft.
+  const rawWeft = Array.isArray(body.weft) ? body.weft : (body.weftGrams === "" || body.weftGrams == null ? [] : [{ kind: "main", grams: body.weftGrams }]);
+  const weft = [];
+  for (const p of rawWeft) {
+    const kind = cleanText(p?.kind), grams = Number(p?.grams);
+    const type = db.weftTypes.find(t => t.id === kind);
+    if (!type) return { error: "Choose a weft type from the list." };
+    if (!Number.isFinite(grams) || grams <= 0) return { error: `${type.name} grams must be a number above zero.` };
+    if (weft.some(w => w.kind === kind)) return { error: `${type.name} is added twice.` };
+    weft.push({ kind, grams: round1(grams) });
+  }
+  const weftGrams = { value: weft.length ? round1(weft.reduce((t, w) => t + w.grams, 0)) : null };
+  return { number, name, rate, image, picks: picks.value, timing: timing.value, pickCost: pickCost.value, weft, weftGrams: weftGrams.value };
 }
 
 app.post("/api/designs", (req, res) => {
-  const v = designBody(req.body || {});
-  if (v.error) return res.status(400).json({ error: v.error });
   const db = readDb(req.factoryId);
+  const v = designBody(req.body || {}, db, modulesOf(req.factory).wages);
+  if (v.error) return res.status(400).json({ error: v.error });
   if (db.designs.some(d => d.number.toLowerCase() === v.number.toLowerCase())) return res.status(409).json({ error: "A design with this number already exists." });
   const now = new Date().toISOString();
-  const design = { id: id("DSN"), number: v.number, name: v.name, rate: v.rate, picks: v.picks, timing: v.timing, pickCost: v.pickCost, image: v.image || null, imageAt: v.image ? now : null, createdAt: now };
+  const design = { id: id("DSN"), number: v.number, name: v.name, rate: v.rate, picks: v.picks, timing: v.timing, pickCost: v.pickCost, weft: v.weft, weftGrams: v.weftGrams, image: v.image || null, imageAt: v.image ? now : null, createdAt: now };
   db.designs.unshift(design);
   logEvent(db, req, "wages", `Design ${v.number}${v.name ? ` (${v.name})` : ""} added · ${money(v.rate)} per saree`);
   writeDb(req.factoryId, db);
@@ -990,9 +1108,9 @@ app.post("/api/designs", (req, res) => {
 
 // A new rate applies to dispatches from now on; wages already earned keep the old rate.
 app.put("/api/designs/:id", (req, res) => {
-  const v = designBody(req.body || {});
-  if (v.error) return res.status(400).json({ error: v.error });
   const db = readDb(req.factoryId);
+  const v = designBody(req.body || {}, db, modulesOf(req.factory).wages);
+  if (v.error) return res.status(400).json({ error: v.error });
   const design = db.designs.find(d => d.id === req.params.id);
   if (!design) return res.status(404).json({ error: "Design not found." });
   if (db.designs.some(d => d !== design && d.number.toLowerCase() === v.number.toLowerCase())) return res.status(409).json({ error: "A design with this number already exists." });
@@ -1000,10 +1118,12 @@ app.put("/api/designs/:id", (req, res) => {
   if (design.number !== v.number) changes.push(`renumbered ${v.number}`);
   if (design.rate !== v.rate) changes.push(`wage ${money(design.rate)} → ${money(v.rate)} per saree`);
   if (v.image !== undefined && v.image !== design.image) changes.push(v.image ? "image updated" : "image removed");
-  for (const [k, label] of [["picks", "picks"], ["timing", "timing"], ["pickCost", "cost per pick"]]) {
+  for (const [k, label] of [["picks", "picks"], ["timing", "timing"], ["pickCost", "cost per pick"], ["weftGrams", "weft g per saree"]]) {
     if ((design[k] ?? null) !== v[k]) changes.push(`${label} ${design[k] ?? "—"} → ${v[k] ?? "—"}`);
   }
-  Object.assign(design, { number: v.number, name: v.name, rate: v.rate, picks: v.picks, timing: v.timing, pickCost: v.pickCost });
+  const weftLine = w => w.map(x => `${weftName(db, x.kind)} ${x.grams} g`).join(", ") || "none";
+  if (weftLine(weftPartsOf(design)) !== weftLine(v.weft)) changes.push(`weft ${weftLine(weftPartsOf(design))} → ${weftLine(v.weft)}`);
+  Object.assign(design, { number: v.number, name: v.name, rate: v.rate, picks: v.picks, timing: v.timing, pickCost: v.pickCost, weft: v.weft, weftGrams: v.weftGrams });
   if (v.image !== undefined && v.image !== design.image) Object.assign(design, { image: v.image, imageAt: v.image ? new Date().toISOString() : null });
   logEvent(db, req, "wages", `Design ${design.number} updated${changes.length ? ` · ${changes.join(", ")}` : ""}`);
   writeDb(req.factoryId, db);
@@ -1034,7 +1154,9 @@ app.post("/api/looms/:id/setup", (req, res) => {
   const db = readDb(req.factoryId);
   const loom = db.looms.find(l => l.id === req.params.id);
   if (!loom) return res.status(404).json({ error: "Loom not found." });
-  const staffId = cleanText(req.body?.staffId);
+  const on = modulesOf(req.factory);
+  const staffId = on.weavers ? cleanText(req.body?.staffId) : loom.staffId || "";
+  if (!on.designs) req.body = { designIds: loomDesignIds(loom), designId: loom.designId };
   // designIds: every design this loom can weave; designId: the one weaving now (one of them). Sending only designId sets a single design.
   const rawIds = Array.isArray(req.body?.designIds) ? req.body.designIds : cleanText(req.body?.designId) ? [req.body.designId] : [];
   const designIds = [...new Set(rawIds.map(cleanText).filter(Boolean))];
@@ -1049,7 +1171,7 @@ app.post("/api/looms/:id/setup", (req, res) => {
   const parts = [];
   const before = loomDesignIds(loom).join(), now = designIds.join();
   if ((loom.designId || null) !== (design?.id || null) || before !== now) {
-    parts.push(designs.length ? `design${designs.length > 1 ? "s" : ""} ${designs.map(d => d.number).join(", ")}${designs.length > 1 ? ` (weaving ${design.number})` : ` (${money(design.rate)} per saree)`}` : "no design");
+    parts.push(designs.length ? `design${designs.length > 1 ? "s" : ""} ${designs.map(d => d.number).join(", ")}${designs.length > 1 ? ` (weaving ${design.number})` : !modulesOf(req.factory).wages ? "" : ` (${money(design.rate)} per saree)`}` : "no design");
   }
   if ((loom.staffId || null) !== (staff?.id || null)) parts.push(staff ? `weaver ${staff.name}` : "no weaver");
   loom.designIds = designIds;

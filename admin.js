@@ -19,7 +19,13 @@ const text = v => (typeof v === "string" ? v.trim() : "");
 // Not sent (older pages): keep the factory's current setting.
 function factoryFields(body) {
   const f = { name: text(body.name), location: text(body.location), ownerName: text(body.ownerName), ownerPhone: text(body.ownerPhone), ownerEmail: text(body.ownerEmail) };
-  if (body.modules && typeof body.modules === "object") f.modules = { stock: body.modules.stock !== false, wages: body.modules.wages !== false, process: body.modules.process === true };
+  if (body.modules && typeof body.modules === "object") {
+    const m = body.modules, wages = m.wages !== false;
+    // Wages is worked out from designs and weavers, so it keeps both on.
+    f.modules = { stock: m.stock !== false, wages, process: m.process === true, designs: wages || m.designs === true,
+      weavers: wages || m.weavers === true, expenses: m.expenses === undefined ? wages : m.expenses !== false,
+      bobbins: m.bobbins !== false, weft: m.weft !== false };
+  }
   // Wage basis ("saree" or "shift") and the factory's shifts: name, start time, hours and wage per shift (₹) each.
   // Most factories run one shift, some two (e.g. Day / Night). A legacy single `shift` becomes "Shift 1".
   if (body.wageBasis !== undefined) f.wageBasis = body.wageBasis === "shift" ? "shift" : "saree";
