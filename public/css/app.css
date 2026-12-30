@@ -543,7 +543,8 @@ dialog.widedlg{width:min(720px,calc(100vw - 32px))}
 .dlghead h2{margin:0;font-size:20px}
 .dlghead p{margin:5px 0 0;font-size:13px;opacity:.88}
 .dlgbody{padding:8px 22px 22px}
-.dlgfoot{display:flex;gap:10px;margin-top:16px}
+/* Sticky so Cancel / Save stay visible when a long form (e.g. a design) scrolls inside a short screen. */
+.dlgfoot{display:flex;gap:10px;margin-top:16px;position:sticky;bottom:-22px;background:var(--surface);padding:12px 0 22px;z-index:1}
 @media(max-width:999px){
   .homegrid{grid-template-columns:minmax(0,1fr)}
 }
